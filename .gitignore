@@ -99,6 +99,14 @@ test_*.cjs
 *.sql
 temp/
 tmp/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pdb
+*.obj
+bin/
+obj/
+publish-*/
 
 # ==========================================
 # 9. Security Keys & SSH Certificates (مفاتيح السيرفرات والتشفير)
