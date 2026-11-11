@@ -726,10 +726,16 @@ export const AdminPage: React.FC = () => {
   const [newDeliveryFee, setNewDeliveryFee] = useState('10');
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [newManagerUsername, setNewManagerUsername] = useState('');
+  const [newManagerPassword, setNewManagerPassword] = useState('');
   const [newSettingsPassword, setNewSettingsPassword] = useState('');
 
   // Edit Branch Form
   const [editName, setEditName] = useState('');
+  const [editPosUsername, setEditPosUsername] = useState('');
+  const [editPosPassword, setEditPosPassword] = useState('');
+  const [editManagerUsername, setEditManagerUsername] = useState('');
+  const [editManagerPassword, setEditManagerPassword] = useState('');
   const [editSettingsPassword, setEditSettingsPassword] = useState('');
   const [editCashbackEnabled, setEditCashbackEnabled] = useState(false);
   const [editCashbackPercentage, setEditCashbackPercentage] = useState('5');
@@ -2922,6 +2928,10 @@ export const AdminPage: React.FC = () => {
           deliveryFee: parseFloat(newDeliveryFee) || 10,
           username: newUsername.trim() || undefined,
           password: newPassword.trim() || undefined,
+          posUsername: newUsername.trim() || undefined,
+          posPassword: newPassword.trim() || undefined,
+          managerUsername: newManagerUsername.trim() || undefined,
+          managerPassword: newManagerPassword.trim() || undefined,
           settingsPassword: newSettingsPassword.trim() || undefined,
         }),
       });
@@ -2937,6 +2947,8 @@ export const AdminPage: React.FC = () => {
       setNewLogoUrl('');
       setNewUsername('');
       setNewPassword('');
+      setNewManagerUsername('');
+      setNewManagerPassword('');
       setNewSettingsPassword('');
       setShowAddBranchModal(false);
       fetchDashboardData();
@@ -3192,6 +3204,12 @@ export const AdminPage: React.FC = () => {
     setEditClosingTime(branch.closingTime || '22:00');
     setEditWorkingDays(branch.workingDays || 'SUN,MON,TUE,WED,THU,FRI,SAT');
     setEditOperationalStatus(branch.operationalStatus || 'OPEN');
+    const staffUser = branch.users?.find((u: any) => u.role === 'STAFF') || branch.users?.find((u: any) => u.role !== 'MANAGER');
+    const managerUser = branch.users?.find((u: any) => u.role === 'MANAGER');
+    setEditPosUsername(staffUser?.username || '');
+    setEditPosPassword('');
+    setEditManagerUsername(managerUser?.username || '');
+    setEditManagerPassword('');
     setEditSettingsPassword(branch.settingsPassword || '');
     setEditCashbackEnabled(branch.cashbackEnabled ?? false);
     setEditCashbackPercentage(String(branch.cashbackPercentage ?? 5));
@@ -3226,6 +3244,10 @@ export const AdminPage: React.FC = () => {
           openingTime: editOpeningTime.trim() || '08:00',
           closingTime: editClosingTime.trim() || '22:00',
           workingDays: editWorkingDays.trim() || 'SUN,MON,TUE,WED,THU,FRI,SAT',
+          posUsername: editPosUsername.trim() || undefined,
+          posPassword: editPosPassword.trim() || undefined,
+          managerUsername: editManagerUsername.trim() || undefined,
+          managerPassword: editManagerPassword.trim() || undefined,
           settingsPassword: editSettingsPassword.trim() || null,
           operationalStatus: editOperationalStatus,
           cashbackEnabled: editCashbackEnabled,
@@ -3890,10 +3912,22 @@ export const AdminPage: React.FC = () => {
         setNewUsername={setNewUsername}
         newPassword={newPassword}
         setNewPassword={setNewPassword}
+        newManagerUsername={newManagerUsername}
+        setNewManagerUsername={setNewManagerUsername}
+        newManagerPassword={newManagerPassword}
+        setNewManagerPassword={setNewManagerPassword}
         newSettingsPassword={newSettingsPassword}
         setNewSettingsPassword={setNewSettingsPassword}
         editName={editName}
         setEditName={setEditName}
+        editPosUsername={editPosUsername}
+        setEditPosUsername={setEditPosUsername}
+        editPosPassword={editPosPassword}
+        setEditPosPassword={setEditPosPassword}
+        editManagerUsername={editManagerUsername}
+        setEditManagerUsername={setEditManagerUsername}
+        editManagerPassword={editManagerPassword}
+        setEditManagerPassword={setEditManagerPassword}
         editSettingsPassword={editSettingsPassword}
         setEditSettingsPassword={setEditSettingsPassword}
         editCashbackEnabled={editCashbackEnabled}

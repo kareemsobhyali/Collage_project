@@ -116,7 +116,8 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
           {/* Branches Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredBranches.map((branch: any) => {
-              const user = branch.users && branch.users[0];
+              const staffUser = branch.users?.find((u: any) => u.role === 'STAFF') || branch.users?.find((u: any) => u.role !== 'MANAGER');
+              const managerUser = branch.users?.find((u: any) => u.role === 'MANAGER');
               const payment = branch.paymentConfig;
 
               return (
@@ -228,15 +229,21 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                     </div>
 
                     {/* Meta info grid */}
-                    <div className="grid grid-cols-2 gap-2 p-2 bg-slate-50 rounded-xl text-xs mb-2.5 font-mono border border-slate-100">
+                    <div className="grid grid-cols-3 gap-2 p-2 bg-slate-50 rounded-xl text-xs mb-2.5 font-mono border border-slate-100">
                       <div className="bg-white p-2 rounded-lg border border-slate-200/80 shadow-2xs">
                         <span className="text-slate-500 block text-[10px] font-sans mb-0.5">رسوم التوصيل:</span>
                         <span className="font-bold text-slate-900 font-mono text-xs">{branch.deliveryFee} ج.م</span>
                       </div>
+                      <div className="bg-white p-2 rounded-lg border border-purple-200/80 shadow-2xs min-w-0">
+                        <span className="text-purple-700 block text-[10px] font-sans font-bold mb-0.5">مدير المطعم:</span>
+                        <span className="font-bold text-purple-800 truncate block text-xs" title={managerUser?.username || 'غير معين'}>
+                          {managerUser?.username || 'غير معين'}
+                        </span>
+                      </div>
                       <div className="bg-white p-2 rounded-lg border border-slate-200/80 shadow-2xs min-w-0">
-                        <span className="text-slate-500 block text-[10px] font-sans mb-0.5">يوزر الديسكتوب:</span>
-                        <span className="font-bold text-purple-700 truncate block text-xs" title={user?.username || 'غير معين'}>
-                          {user?.username || 'غير معين'}
+                        <span className="text-slate-500 block text-[10px] font-sans mb-0.5">يوزر الكاشير:</span>
+                        <span className="font-bold text-blue-700 truncate block text-xs" title={staffUser?.username || 'غير معين'}>
+                          {staffUser?.username || 'غير معين'}
                         </span>
                       </div>
                     </div>
@@ -297,10 +304,10 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                         type="button"
                         onClick={() => handleOpenCredentials(branch)}
                         className="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-purple-50/70 hover:bg-purple-100 text-purple-800 rounded-xl text-xs font-bold transition-all border border-purple-200 shadow-2xs active:scale-95"
-                        title="تغيير يوزر وباسورد الديسكتوب"
+                        title="إنشاء وتعديل حساب مدير المطعم (/manager) وحساب الكاشير"
                       >
                         <Key className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                        <span>دخول الديسكتوب</span>
+                        <span>حسابات المدير والكاشير</span>
                       </button>
 
                       <button

@@ -156,10 +156,22 @@ export const AdminBranchModals: React.FC<any> = ({
   setNewUsername,
   newPassword,
   setNewPassword,
+  newManagerUsername,
+  setNewManagerUsername,
+  newManagerPassword,
+  setNewManagerPassword,
   newSettingsPassword,
   setNewSettingsPassword,
   editName,
   setEditName,
+  editPosUsername,
+  setEditPosUsername,
+  editPosPassword,
+  setEditPosPassword,
+  editManagerUsername,
+  setEditManagerUsername,
+  editManagerPassword,
+  setEditManagerPassword,
   editSettingsPassword,
   setEditSettingsPassword,
   editCashbackEnabled,
@@ -466,30 +478,74 @@ export const AdminBranchModals: React.FC<any> = ({
                 </div>
               </div>
 
-              <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl space-y-3">
-                <span className="text-[11px] font-bold text-purple-700 block">بيانات دخول تطبيق الديسكتوب للكاشير:</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3.5 bg-purple-50 border border-purple-200 rounded-2xl space-y-3.5">
+                {/* 1. بيانات دخول لوحة تحكم مدير المطعم */}
+                <div className="space-y-2">
                   <div>
-                    <input
-                      type="text"
-                      value={newUsername}
-                      onChange={e => setNewUsername(e.target.value)}
-                      placeholder="اسم المستخدم"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-purple-500 font-mono"
-                    />
+                    <span className="text-xs font-black text-purple-900 flex items-center gap-1.5">
+                      <span>👔</span>
+                      <span>بيانات دخول لوحة تحكم مدير المطعم (/manager):</span>
+                    </span>
+                    <span className="text-[10px] text-purple-700 block mt-0.5">
+                      للتحكم الكامل في المنيو، الأسعار، العروض، الكاش باك، والتقارير المالية للمطعم
+                    </span>
                   </div>
-                  <div>
-                    <input
-                      type="password"
-                      value={newPassword}
-                      onChange={e => setNewPassword(e.target.value)}
-                      placeholder="كلمة المرور"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-purple-500 font-mono"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <input
+                        type="text"
+                        value={newManagerUsername}
+                        onChange={(e: any) => setNewManagerUsername(e.target.value)}
+                        placeholder="اسم مستخدم المدير (مثال: divado_mgr)"
+                        className="w-full px-3 py-2 bg-white border border-purple-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-purple-500 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <input
+                        type="password"
+                        value={newManagerPassword}
+                        onChange={(e: any) => setNewManagerPassword(e.target.value)}
+                        placeholder="كلمة مرور مدير المطعم"
+                        className="w-full px-3 py-2 bg-white border border-purple-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-purple-500 font-mono"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-purple-200/60">
+                {/* 2. بيانات دخول الكاشير واستقبال الطلبات */}
+                <div className="pt-2.5 border-t border-purple-200/70 space-y-2">
+                  <div>
+                    <span className="text-xs font-black text-blue-900 flex items-center gap-1.5">
+                      <span>🖥️</span>
+                      <span>بيانات دخول تطبيق الديسكتوب للكاشير (POS):</span>
+                    </span>
+                    <span className="text-[10px] text-slate-600 block mt-0.5">
+                      مخصص لشاشة الكاشير واستقبال وتجهيز الطلبات فقط
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <input
+                        type="text"
+                        value={newUsername}
+                        onChange={(e: any) => setNewUsername(e.target.value)}
+                        placeholder="اسم مستخدم الكاشير (مثال: divado_pos)"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <input
+                        type="password"
+                        value={newPassword}
+                        onChange={(e: any) => setNewPassword(e.target.value)}
+                        placeholder="كلمة مرور الكاشير"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-purple-200/60">
                   <div className="flex items-center gap-1.5 mb-1">
                     <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                     <label className="text-[11px] font-bold text-slate-700">كلمة مرور قفل إعدادات وتحكمات الفرع (Settings PIN - اختياري):</label>
@@ -497,7 +553,7 @@ export const AdminBranchModals: React.FC<any> = ({
                   <input
                     type="text"
                     value={newSettingsPassword}
-                    onChange={e => setNewSettingsPassword(e.target.value)}
+                    onChange={(e: any) => setNewSettingsPassword(e.target.value)}
                     placeholder="مثال: 1234 لمنع الكاشير من تغيير بيانات الفرع"
                     className="w-full px-3 py-2 bg-white border border-amber-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-amber-500 font-mono"
                   />
@@ -1453,22 +1509,90 @@ export const AdminBranchModals: React.FC<any> = ({
                 </label>
               </div>
 
-              {/* رمز قفل إعدادات وتحكمات الفرع */}
-              <div className="p-3.5 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-                  <label className="block text-xs font-black text-slate-800">كلمة مرور قفل إعدادات وتحكمات الفرع (Settings Password / PIN)</label>
+              {/* حسابات مدير المطعم والكاشير + رمز قفل الإعدادات */}
+              <div className="p-3.5 bg-purple-50/80 border border-purple-200 rounded-2xl space-y-3.5">
+                <div className="space-y-2">
+                  <div>
+                    <span className="text-xs font-black text-purple-900 flex items-center gap-1.5">
+                      <span>👔</span>
+                      <span>حساب مدير المطعم (لوحة تحكم المدير /manager):</span>
+                    </span>
+                    <span className="text-[10px] text-purple-700 block mt-0.5">
+                      للتحكم في المنيو، الأسعار، العروض، الكاش باك، والتقارير المالية
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">اسم مستخدم المدير</label>
+                      <input
+                        type="text"
+                        value={editManagerUsername}
+                        onChange={(e: any) => setEditManagerUsername(e.target.value)}
+                        placeholder="مثال: divado_mgr"
+                        className="w-full px-3 py-2 bg-white border border-purple-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-purple-500 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">كلمة مرور المدير (الجديدة)</label>
+                      <input
+                        type="password"
+                        value={editManagerPassword}
+                        onChange={(e: any) => setEditManagerPassword(e.target.value)}
+                        placeholder="اتركها فارغة للإبقاء على الحالية"
+                        className="w-full px-3 py-2 bg-white border border-purple-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-purple-500 font-mono"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <input
-                  type="text"
-                  value={editSettingsPassword}
-                  onChange={e => setEditSettingsPassword(e.target.value)}
-                  placeholder="مثال: 1234 أو كود سري"
-                  className="w-full px-3 py-2 bg-white border border-amber-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-amber-500 font-mono font-bold"
-                />
-                <span className="text-[10px] text-slate-500 block leading-relaxed">
-                  💡 تمنع الكاشير من فتح شاشة «بيانات الفرع والدفع والتحكمات» إلا بإدخال هذا الرمز (اتركها فارغة لإتاحة الدخول دون رمز).
-                </span>
+
+                <div className="pt-2.5 border-t border-purple-200/70 space-y-2">
+                  <div>
+                    <span className="text-xs font-black text-blue-900 flex items-center gap-1.5">
+                      <span>🖥️</span>
+                      <span>حساب الكاشير واستقبال الطلبات (POS):</span>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">اسم مستخدم الكاشير</label>
+                      <input
+                        type="text"
+                        value={editPosUsername}
+                        onChange={(e: any) => setEditPosUsername(e.target.value)}
+                        placeholder="مثال: divado_pos"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">كلمة مرور الكاشير (الجديدة)</label>
+                      <input
+                        type="password"
+                        value={editPosPassword}
+                        onChange={(e: any) => setEditPosPassword(e.target.value)}
+                        placeholder="اتركها فارغة للإبقاء على الحالية"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* رمز قفل إعدادات وتحكمات الفرع */}
+                <div className="pt-2.5 border-t border-purple-200/70 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                    <label className="block text-xs font-black text-slate-800">كلمة مرور قفل إعدادات وتحكمات الفرع (Settings Password / PIN)</label>
+                  </div>
+                  <input
+                    type="text"
+                    value={editSettingsPassword}
+                    onChange={(e: any) => setEditSettingsPassword(e.target.value)}
+                    placeholder="مثال: 1234 أو كود سري"
+                    className="w-full px-3 py-2 bg-white border border-amber-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-amber-500 font-mono font-bold"
+                  />
+                  <span className="text-[10px] text-slate-500 block leading-relaxed">
+                    💡 تمنع الكاشير من فتح شاشة «بيانات الفرع والدفع والتحكمات» إلا بإدخال هذا الرمز (اتركها فارغة لإتاحة الدخول دون رمز).
+                  </span>
+                </div>
               </div>
 
               {/* برنامج الكاش باك للفرع */}

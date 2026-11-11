@@ -173,6 +173,10 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       slug,
       username,
       password,
+      posUsername,
+      posPassword,
+      managerUsername,
+      managerPassword,
       settingsPassword,
     } = req.body;
 
@@ -193,12 +197,27 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       }
     }
 
-    if (username) {
+    const cleanPosUsername = (posUsername || username || "").trim();
+    const cleanPosPassword = (posPassword || password || "").trim();
+    const cleanManagerUsername = (managerUsername || "").trim();
+    const cleanManagerPassword = (managerPassword || "").trim();
+
+    if (cleanPosUsername) {
       const existingUser = await prisma.branchUser.findUnique({
-        where: { username: username.trim() },
+        where: { username: cleanPosUsername },
       });
       if (existingUser) {
-        res.status(400).json({ error: "اسم المستخدم الخاص بالفرع مسجل بالفعل، اختر اسماً آخر" });
+        res.status(400).json({ error: "اسم مستخدم الكاشير مسجل بالفعل، اختر اسماً آخر" });
+        return;
+      }
+    }
+
+    if (cleanManagerUsername && cleanManagerUsername.toLowerCase() !== cleanPosUsername.toLowerCase()) {
+      const existingMgr = await prisma.branchUser.findUnique({
+        where: { username: cleanManagerUsername },
+      });
+      if (existingMgr) {
+        res.status(400).json({ error: "اسم مستخدم مدير المطعم مسجل بالفعل، اختر اسماً آخر" });
         return;
       }
     }
@@ -239,24 +258,41 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       },
     });
 
-    let createdUser = null;
-    if (username && password) {
-      const hashedPassword = await bcrypt.hash(password, 10);
-      createdUser = await prisma.branchUser.create({
+    const createdUsers: any[] = [];
+
+    if (cleanManagerUsername && cleanManagerPassword) {
+      const hashedMgrPassword = await bcrypt.hash(cleanManagerPassword, 10);
+      const mgrUser = await prisma.branchUser.create({
         data: {
-          username: username.trim(),
-          password: hashedPassword,
+          username: cleanManagerUsername,
+          password: hashedMgrPassword,
           branchId: branch.id,
+          role: "MANAGER",
         },
-        select: { id: true, username: true, createdAt: true },
+        select: { id: true, username: true, role: true, createdAt: true },
       });
+      createdUsers.push(mgrUser);
+    }
+
+    if (cleanPosUsername && cleanPosPassword && cleanPosUsername.toLowerCase() !== cleanManagerUsername.toLowerCase()) {
+      const hashedPosPassword = await bcrypt.hash(cleanPosPassword, 10);
+      const posUser = await prisma.branchUser.create({
+        data: {
+          username: cleanPosUsername,
+          password: hashedPosPassword,
+          branchId: branch.id,
+          role: "STAFF",
+        },
+        select: { id: true, username: true, role: true, createdAt: true },
+      });
+      createdUsers.push(posUser);
     }
 
     res.status(201).json({
       success: true,
       branch: {
         ...branch,
-        users: createdUser ? [createdUser] : [],
+        users: createdUsers,
       },
     });
 
@@ -319,8 +355,43 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
       closingReason,
       settingsPassword,
       cashbackEnabled,
-      cashbackPercentage
+      cashbackPercentage,
+      posUsername,
+      posPassword,
+      managerUsername,
+      managerPassword,
     } = req.body;
+
+    const cleanPosUsername = posUsername?.trim();
+    const cleanPosPassword = posPassword?.trim();
+    const cleanManagerUsername = managerUsername?.trim();
+    const cleanManagerPassword = managerPassword?.trim();
+
+    if (cleanPosUsername) {
+      const existingPos = await prisma.branchUser.findFirst({
+        where: {
+          username: cleanPosUsername,
+          NOT: { branchId: id },
+        },
+      });
+      if (existingPos) {
+        res.status(400).json({ error: "اسم مستخدم الكاشير مسجل بالفعل لفرع آخر، اختر اسماً مختلفاً" });
+        return;
+      }
+    }
+
+    if (cleanManagerUsername) {
+      const existingManager = await prisma.branchUser.findFirst({
+        where: {
+          username: cleanManagerUsername,
+          NOT: { branchId: id },
+        },
+      });
+      if (existingManager) {
+        res.status(400).json({ error: "اسم مستخدم مدير المطعم مسجل لفرع آخر، اختر اسماً مختلفاً" });
+        return;
+      }
+    }
 
     let formattedSlug: string | null | undefined = undefined;
     if (slug !== undefined) {
@@ -377,6 +448,58 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
             name: typeof z === 'string' ? z.trim() : (z.name || '').trim(),
             fee: typeof z === 'object' && z.fee !== undefined ? parseFloat(z.fee) || 0 : (deliveryFee ? parseFloat(deliveryFee) : 10),
           })).filter(z => Boolean(z.name)),
+        });
+      }
+    }
+
+    if (cleanPosUsername) {
+      const existingStaff = await prisma.branchUser.findFirst({
+        where: { branchId: id, role: "STAFF" },
+      });
+      if (existingStaff) {
+        const updateData: any = { username: cleanPosUsername, role: "STAFF" };
+        if (cleanPosPassword) {
+          updateData.password = await bcrypt.hash(cleanPosPassword, 10);
+        }
+        await prisma.branchUser.update({
+          where: { id: existingStaff.id },
+          data: updateData,
+        });
+      } else if (cleanPosPassword) {
+        const hashed = await bcrypt.hash(cleanPosPassword, 10);
+        await prisma.branchUser.create({
+          data: {
+            username: cleanPosUsername,
+            password: hashed,
+            branchId: id,
+            role: "STAFF",
+          },
+        });
+      }
+    }
+
+    if (cleanManagerUsername) {
+      const managerUser = await prisma.branchUser.findFirst({
+        where: { branchId: id, role: "MANAGER" },
+      });
+      if (managerUser) {
+        const updateData: any = { username: cleanManagerUsername, role: "MANAGER" };
+        if (cleanManagerPassword) {
+          updateData.password = await bcrypt.hash(cleanManagerPassword, 10);
+        }
+        await prisma.branchUser.update({
+          where: { id: managerUser.id },
+          data: updateData,
+        });
+      } else if (cleanManagerPassword) {
+        const hashed = await bcrypt.hash(cleanManagerPassword, 10);
+        await prisma.branchUser.create({
+          data: {
+            username: cleanManagerUsername,
+            password: hashed,
+            branchId: id,
+            role: "MANAGER",
+          },
         });
       }
     }
