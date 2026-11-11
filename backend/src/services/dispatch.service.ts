@@ -1,7 +1,7 @@
 import prisma from "../prisma.js";
 import { getRestaurantLocationSettings } from "./settings.service.js";
 import { latestDriverLocations, notifyDriverAssigned, notifyOrderStatusChanged, notifyDriverRejectedOrder, notifyDriverUnassigned } from "../sockets/socketManager.js";
-import { clearOrderAcceptedByDriver } from "./driver.service.js";
+import { clearOrderAcceptedByDriver, canDriverServeBranch } from "./driver.service.js";
 
 // سجل تتبع الكباتن الذين رفضوا طلباً معيناً لضمان عدم إعادة إسناده لنفس الكابتن تلقائياً
 const orderRejectionHistory = new Map<string, string[]>();
@@ -33,14 +33,7 @@ export function calcHaversineKm(a: { lat: number; lng: number }, b: { lat: numbe
   return R * (2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)));
 }
 
-/**
- * فحص صلاحية الكابتن لخدمة الفرع
- */
-export async function canDriverServeBranch(driverId: string, driverBranchId: string, targetBranchId: string): Promise<boolean> {
-  if (driverBranchId === targetBranchId) return true;
-  // يمكن للطيار خدمة أي مطعم داخل الحرم إذا كان متاحاً
-  return true;
-}
+export { canDriverServeBranch };
 
 /**
  * إيجاد أفضل كابتن توصيل متاح لفرع معين وفق المعايير:

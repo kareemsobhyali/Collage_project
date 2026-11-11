@@ -13,7 +13,18 @@ import {
   Check,
   Trash2
 } from 'lucide-react';
-import { api, API_BASE_URL, getFullImageUrl, syncRemoteServerConfig } from './services/api';
+import {
+  api,
+  API_BASE_URL,
+  getFullImageUrl,
+  syncRemoteServerConfig,
+  setActiveCustomerBranchScope,
+  getCustomerTokenForScope,
+  getCustomerUserForScope,
+  saveCustomerSessionForScope,
+  updateCustomerUserForScope,
+  clearCustomerSessionForScope,
+} from './services/api';
 import { registerServiceWorker, isRunningInNativeApk, registerNativeBackgroundSession, clearNativeBackgroundSession, playProposalChime, sendWebNotification, notifyOrderStatusPush } from './services/notifications';
 import { BranchList } from './components/BranchList';
 import { BranchMenu } from './components/BranchMenu';
@@ -314,25 +325,6 @@ export function App() {
   const [pendingOpenGroupCart, setPendingOpenGroupCart] = useState(Boolean(groupParam));
   const [groupCartDetailsForCheckout, setGroupCartDetailsForCheckout] = useState<any | null>(null);
 
-  const [user, setUser] = useState<any | null>(() => {
-    try {
-      const saved = localStorage.getItem('customer_user') || localStorage.getItem('admin_user');
-      if (!saved) return null;
-      const parsed = JSON.parse(saved);
-      // إذا كان الحساب سوبر أدمن، تأكد من مزامنة توكن الإدارة
-      if (parsed.role === 'SUPERADMIN') {
-        const adminTok = localStorage.getItem('admin_token') || localStorage.getItem('customer_token');
-        if (adminTok) {
-          localStorage.setItem('admin_token', adminTok);
-          localStorage.setItem('customer_token', adminTok);
-        }
-      }
-      return parsed;
-    } catch {
-      return null;
-    }
-  });
-
   const requestedBranchKey = useMemo(() => getRequestedBranchKeyFromUrl(), []);
   const enteredDirectlyRef = useRef(Boolean(requestedBranchKey));
   const isMountedTimeRef = useRef(Date.now());
@@ -409,9 +401,48 @@ export function App() {
   });
   const [branchCategories, setBranchCategories] = useState<any[]>([]);
 
+  // ضبط نطاق الجلسة المعزولة على مستوى الفرع النشط قبل قراءة بيانات المستخدم
+  const initialScopeBranchId = selectedBranch?.id || null;
+  setActiveCustomerBranchScope(initialScopeBranchId);
+
+  const [user, setUser] = useState<any | null>(() => {
+    try {
+      if (initialScopeBranchId) {
+        return getCustomerUserForScope(initialScopeBranchId);
+      }
+      const adminRaw = localStorage.getItem('admin_user');
+      if (adminRaw) {
+        const parsedAdmin = JSON.parse(adminRaw);
+        if (parsedAdmin?.role === 'SUPERADMIN') {
+          return parsedAdmin;
+        }
+      }
+      return getCustomerUserForScope(null);
+    } catch {
+      return null;
+    }
+  });
+
   useEffect(() => {
     selectedBranchRef.current = selectedBranch;
-  }, [selectedBranch]);
+    const scopeId = selectedBranch?.id || null;
+    setActiveCustomerBranchScope(scopeId);
+    if (scopeId) {
+      setUser(getCustomerUserForScope(scopeId));
+    } else {
+      try {
+        const adminRaw = localStorage.getItem('admin_user');
+        if (adminRaw) {
+          const parsedAdmin = JSON.parse(adminRaw);
+          if (parsedAdmin?.role === 'SUPERADMIN') {
+            setUser(parsedAdmin);
+            return;
+          }
+        }
+      } catch {}
+      setUser(getCustomerUserForScope(null));
+    }
+  }, [selectedBranch?.id]);
 
   useEffect(() => {
     if (!selectedBranch?.id || !socketRef.current?.connected) return;
@@ -820,15 +851,23 @@ export function App() {
       api.verifyPhoneLink(verifyToken)
         .then((res) => {
           if (res.token && res.user) {
-            localStorage.setItem('customer_token', res.token);
-            localStorage.setItem('customer_user', JSON.stringify(res.user));
+            const targetBranchId = res.user.branchId || selectedBranchRef.current?.id || null;
+            saveCustomerSessionForScope(res.token, res.user, targetBranchId);
+            if (targetBranchId) {
+              setActiveCustomerBranchScope(targetBranchId);
+            }
             setUser(res.user);
-            setActivationToast('تم تفعيل حسابك وتأكيد هاتفك بنجاح! مرحباً بك في UniFood 🎉🍔');
+            setActivationToast('تم تفعيل حسابك وتأكيد هاتفك بنجاح! مرحباً بك 🎉🍔');
             // إزالة التوكن من الرابط بسلاسة
             params.delete('verifyToken');
             params.delete('verified');
             const newQuery = params.toString() ? `?${params.toString()}` : window.location.pathname;
             window.history.replaceState({}, '', newQuery);
+
+            // إذا كان التفعيل لحساب تابع لمطعم محدد ولم نكن بداخله، نفتح هذا المطعم تلقائياً
+            if (targetBranchId && selectedBranchRef.current?.id !== targetBranchId) {
+              handleSelectBranch({ id: targetBranchId, slug: res.branchSlug || targetBranchId });
+            }
           }
         })
         .catch((err) => {
@@ -889,6 +928,9 @@ export function App() {
     try {
       setLoading(true);
       const data = await api.getBranchMenu(branch.id);
+      if (data?.branch?.id) {
+        setActiveCustomerBranchScope(data.branch.id);
+      }
       setSelectedBranch({
         ...data.branch,
         reviews: data.reviews || [],
@@ -1096,9 +1138,16 @@ export function App() {
     if (isAdminRoute || showDriverPortal || showBranchPortal) return;
     loadBranches();
     registerServiceWorker();
+  }, [isAdminRoute, showDriverPortal, showBranchPortal]);
+
+  useEffect(() => {
+    if (isAdminRoute || showDriverPortal || showBranchPortal) return;
+
+    const currentScopeBranchId = selectedBranch?.id || null;
+    setActiveCustomerBranchScope(currentScopeBranchId);
 
     const socketHost = API_BASE_URL.replace('/api', '');
-    const token = localStorage.getItem('customer_token');
+    const token = getCustomerTokenForScope(currentScopeBranchId);
     const socket = io(socketHost, {
       auth: { token: token || '' },
       transports: ['websocket', 'polling'],
@@ -1110,11 +1159,8 @@ export function App() {
 
     const getStoredUserId = (): string | null => {
       if (user?.id) return user.id;
-      try {
-        const saved = localStorage.getItem('customer_user');
-        if (saved) return JSON.parse(saved)?.id || null;
-      } catch (_e) {}
-      return null;
+      const scoped = getCustomerUserForScope(selectedBranchRef.current?.id || currentScopeBranchId);
+      return scoped?.id || null;
     };
 
     const sendAppState = () => {
@@ -1133,8 +1179,9 @@ export function App() {
     }
 
     socket.on('connect', () => {
+      const activeBid = selectedBranchRef.current?.id || currentScopeBranchId;
       const currentUid = getStoredUserId();
-      const currentToken = localStorage.getItem('customer_token');
+      const currentToken = getCustomerTokenForScope(activeBid);
       if (currentUid) {
         socket.emit('join_user', currentUid);
         sendAppState();
@@ -1143,10 +1190,11 @@ export function App() {
         }
       }
       try {
-        const lastOrderStr = localStorage.getItem('unifood_last_order');
+        const orderKey = activeBid ? `unifood_last_order_${activeBid}` : 'unifood_last_order';
+        const lastOrderStr = localStorage.getItem(orderKey);
         if (lastOrderStr) {
           const lastOrder = JSON.parse(lastOrderStr);
-          if (lastOrder?.id) {
+          if (lastOrder?.id && (!activeBid || lastOrder.branchId === activeBid)) {
             socket.emit('join_order', lastOrder.id);
           }
         }
@@ -1163,11 +1211,14 @@ export function App() {
       api.getMe().then((res: any) => {
         const fresh = res?.user || res;
         if (fresh && fresh.id) {
-          localStorage.setItem('customer_user', JSON.stringify(fresh));
-          setUser(fresh);
-          socket.emit('join_user', fresh.id);
-          registerNativeBackgroundSession(token, 'STUDENT', fresh.id);
-          sendAppState();
+          const scopeMatch = !currentScopeBranchId || !fresh.branchId || fresh.branchId === currentScopeBranchId;
+          if (scopeMatch) {
+            updateCustomerUserForScope(fresh, currentScopeBranchId);
+            setUser(fresh);
+            socket.emit('join_user', fresh.id);
+            registerNativeBackgroundSession(token, 'STUDENT', fresh.id);
+            sendAppState();
+          }
         }
       }).catch(() => {});
     }
@@ -1405,7 +1456,7 @@ export function App() {
         if (!prevUser) return prevUser;
         if (data.userId && data.userId !== prevUser.id && data.id !== prevUser.id) return prevUser;
         const merged = { ...prevUser, ...data };
-        localStorage.setItem('customer_user', JSON.stringify(merged));
+        updateCustomerUserForScope(merged, merged.branchId || selectedBranchRef.current?.id);
         return merged;
       });
     });
@@ -1415,8 +1466,8 @@ export function App() {
       if (!updatedOrder || !updatedOrder.id) return;
       window.dispatchEvent(new CustomEvent('order_status_updated', { detail: updatedOrder }));
 
-      // فحص إشعار المتصفح أو اقتراح إضافة معلق
-      notifyOrderStatusPush(updatedOrder);
+      // بث إشعار التحديث اللحظي للعميل
+      notifyOrderStatusPush(updatedOrder, { isRealtimeSocket: true });
 
       // إذا كان التحديث يحمل اقتراح إضافة خاصة معلق
       if (updatedOrder.customAddonProposal) {
@@ -1508,14 +1559,14 @@ export function App() {
       window.removeEventListener('unifood-addon-proposal-received', handleProposalReceived);
       socket.disconnect();
     };
-  }, [isAdminRoute]);
+  }, [isAdminRoute, showDriverPortal, showBranchPortal, user?.id, selectedBranch?.id]);
 
   useEffect(() => {
-    const token = localStorage.getItem('customer_token');
+    const token = getCustomerTokenForScope(selectedBranch?.id || null);
     if (user?.id && token) {
       registerNativeBackgroundSession(token, 'STUDENT', user.id);
     }
-  }, [user?.id]);
+  }, [user?.id, selectedBranch?.id]);
 
   // فتح شاشة التتبع والتركيز على تفاصيل الإضافة تلقائياً عند النقر على إشعار خارجي
   useEffect(() => {
@@ -1643,10 +1694,11 @@ export function App() {
 
   const handleLogout = () => {
     clearNativeBackgroundSession();
-    localStorage.removeItem('customer_token');
-    localStorage.removeItem('customer_user');
-    localStorage.removeItem('admin_token');
-    localStorage.removeItem('admin_user');
+    clearCustomerSessionForScope(selectedBranch?.id || null);
+    if (!selectedBranch?.id || user?.role === 'SUPERADMIN') {
+      localStorage.removeItem('admin_token');
+      localStorage.removeItem('admin_user');
+    }
     setUser(null);
   };
 
@@ -2103,9 +2155,11 @@ export function App() {
             setGroupCartDetailsForCheckout(null);
             handleActiveGroupCodeChange(null);
             try {
-              localStorage.setItem('unifood_last_order', JSON.stringify(createdOrder));
-              const saved = localStorage.getItem('customer_user');
-              if (saved) setUser(JSON.parse(saved));
+              const targetBid = createdOrder?.branchId || selectedBranch?.id;
+              const orderStorageKey = targetBid ? `unifood_last_order_${targetBid}` : 'unifood_last_order';
+              localStorage.setItem(orderStorageKey, JSON.stringify(createdOrder));
+              const scopedUser = getCustomerUserForScope(targetBid);
+              if (scopedUser) setUser(scopedUser);
             } catch (_e) {}
           }}
           onClose={() => {
@@ -2215,13 +2269,14 @@ export function App() {
             setTrackingOrder(updatedOrder);
             window.dispatchEvent(new CustomEvent('order_status_updated', { detail: updatedOrder }));
             try {
-              const saved = localStorage.getItem('customer_user');
-              if (saved) setUser(JSON.parse(saved));
+              const targetBid = updatedOrder?.branchId || selectedBranch?.id;
+              const scopedUser = getCustomerUserForScope(targetBid);
+              if (scopedUser) setUser(scopedUser);
             } catch (_e) {}
             if (updatedOrder.status === 'REJECTED') {
               api.getMe().then(res => {
                 if (res?.user) {
-                  localStorage.setItem('customer_user', JSON.stringify(res.user));
+                  updateCustomerUserForScope(res.user, res.user.branchId || selectedBranch?.id);
                   setUser(res.user);
                 }
               }).catch(() => {});
@@ -2240,13 +2295,11 @@ export function App() {
           onClose={() => setWheelOrder(null)}
           onRewardClaimed={(_prize, updatedUser) => {
             if (updatedUser) {
-              setUser((prev: any) => ({ ...prev, ...updatedUser }));
-              try {
-                const cur = localStorage.getItem('customer_user');
-                if (cur) {
-                  localStorage.setItem('customer_user', JSON.stringify({ ...JSON.parse(cur), ...updatedUser }));
-                }
-              } catch (_e) {}
+              setUser((prev: any) => {
+                const merged = { ...prev, ...updatedUser };
+                updateCustomerUserForScope(merged, merged.branchId || wheelOrder?.branchId || selectedBranch?.id);
+                return merged;
+              });
             }
           }}
         />
@@ -2262,6 +2315,7 @@ export function App() {
 
       {showAuthModal && (
         <AuthModal
+          branch={selectedBranch}
           onSuccess={(u) => {
             setUser(u);
             if (pendingOpenGroupCart) {

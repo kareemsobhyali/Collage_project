@@ -126,7 +126,7 @@ function getStoredNotifiedStatuses(): Map<string, string> {
   const map = new Map<string, string>();
   if (typeof window === 'undefined') return map;
   try {
-    const raw = sessionStorage.getItem(NOTIFIED_STATUS_STORAGE_KEY);
+    const raw = localStorage.getItem(NOTIFIED_STATUS_STORAGE_KEY) || sessionStorage.getItem(NOTIFIED_STATUS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -139,17 +139,19 @@ function getStoredNotifiedStatuses(): Map<string, string> {
   return map;
 }
 
-function saveNotifiedStatus(orderId: string, status: string) {
-  if (typeof window === 'undefined') return;
+export function saveNotifiedStatus(orderId: string, status: string) {
+  if (typeof window === 'undefined' || !orderId) return;
   try {
     const map = getStoredNotifiedStatuses();
     map.set(orderId, status);
     const obj: Record<string, string> = {};
-    const entries = Array.from(map.entries()).slice(-60);
+    const entries = Array.from(map.entries()).slice(-100);
     for (const [k, v] of entries) {
       obj[k] = v;
     }
-    sessionStorage.setItem(NOTIFIED_STATUS_STORAGE_KEY, JSON.stringify(obj));
+    const serialized = JSON.stringify(obj);
+    localStorage.setItem(NOTIFIED_STATUS_STORAGE_KEY, serialized);
+    sessionStorage.setItem(NOTIFIED_STATUS_STORAGE_KEY, serialized);
   } catch (_e) {}
 }
 
@@ -254,12 +256,14 @@ export function playProposalChime(): void {
   } catch (_e) {}
 }
 
-export function notifyOrderStatusPush(order: any): void {
+export function notifyOrderStatusPush(order: any, options?: { isRealtimeSocket?: boolean }): void {
   if (!order || !order.id) return;
 
   const storedStatuses = getStoredNotifiedStatuses();
   const orderNum = order.orderNumber || '';
   const branchName = order.branch?.name || 'المطعم';
+  const isPreviouslyKnown = storedStatuses.has(order.id);
+  const previousStatus = storedStatuses.get(order.id);
 
   // 1. فحص وجود اقتراح إضافة خاصة معلق للعميل (Add-on Proposal)
   if (order.customAddonProposal) {
@@ -280,15 +284,34 @@ export function notifyOrderStatusPush(order: any): void {
               })
             );
           }
+          return;
         }
       }
     } catch (_e) {}
   }
 
-  // 2. فحص تغير حالة الطلب (ACCEPTED, PREPARING, READY, etc.)
-  if (!order.status || storedStatuses.get(order.id) === order.status) {
+  // 2. إذا كانت حالة الطلب مطابقة للحالة المسجلة مسبقاً، لا داعي لتكرار الإشعار نهائياً
+  if (!order.status || previousStatus === order.status) {
     return;
   }
+
+  // 3. إذا لم تكن حالة هذا الطلب مسجلة من قبل (أول مرة يراه التطبيق عند الفتح أو استرجاع قائمة الطلبات):
+  if (!isPreviouslyKnown) {
+    // نسجل حالته فوراً حتى لا تتكرر
+    saveNotifiedStatus(order.id, order.status);
+
+    const isTerminal = order.status === 'COMPLETED' || order.status === 'REJECTED' || order.status === 'CANCELLED';
+    const orderCreatedAt = order.createdAt ? new Date(order.createdAt).getTime() : 0;
+    const isVeryRecent = orderCreatedAt > 0 && Date.now() - orderCreatedAt < 3 * 60 * 1000;
+
+    // إذا كان الطلب مكتملاً/ملغياً بالفعل، أو لم يكن التحديث حدثاً لحظياً من السوكت وكان الطلب منشأً من فترة:
+    // نسجله بصمت دون إزعاج العميل بإشعارات قديمة متراكمة
+    if (isTerminal || (!options?.isRealtimeSocket && !isVeryRecent)) {
+      return;
+    }
+  }
+
+  // حفظ الحالة الجديدة
   saveNotifiedStatus(order.id, order.status);
 
   let title = '';

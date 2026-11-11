@@ -43,9 +43,10 @@ export const authLimiter = rateLimit({
       return `mlink_${clientIp}_${tokPrefix || "notok"}`;
     }
 
-    // مسارات مصادقة العملاء والـ OTP تعتمد على رقم الهاتف المطبّع فقط
+    // مسارات مصادقة العملاء والـ OTP تعتمد على رقم الهاتف المطبّع + نطاق الفرع المحدد
     const cleanPhone = normalizeDigitsAndStrip(req.body?.phone);
-    return `cust_${clientIp}_${cleanPhone || "nophone"}`;
+    const branchScope = String(req.body?.branchId || req.body?.branchSlug || "global").trim().toLowerCase();
+    return `cust_${clientIp}_${branchScope}_${cleanPhone || "nophone"}`;
   },
   validate: {
     keyGeneratorIpFallback: false,

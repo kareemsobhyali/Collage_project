@@ -680,9 +680,14 @@ class WhatsAppService {
     return `${clean}@s.whatsapp.net`;
   }
 
-  public async sendOtp(phone: string, otp: string): Promise<{ success: boolean; simulated?: boolean }> {
+  public async sendOtp(
+    phone: string,
+    otp: string,
+    options?: { branchId?: string | null; branchName?: string | null }
+  ): Promise<{ success: boolean; simulated?: boolean }> {
+    const brandName = options?.branchName || 'UniFood';
     const text = 
-`🍔 *UniFood - رمز تأكيد الحساب* 🔐
+`🍔 *${brandName} - رمز تأكيد الحساب* 🔐
 
 كود استعادة كلمة المرور الخاص بك هو:
 👉 *${otp}* 👈
@@ -690,7 +695,7 @@ class WhatsAppService {
 ⏱️ هذا الكود صالح للاستخدام لمدة 5 دقائق.
 ⚠️ يرجى عدم مشاركة الكود مع أي شخص للحفاظ على أمان حسابك.`;
 
-    const session = this.selectSessionForMessage({ type: 'OTP' });
+    const session = this.selectSessionForMessage({ type: 'OTP', branchId: options?.branchId || undefined });
 
     if (session && session.isConnected && session.sock) {
       try {
@@ -716,13 +721,15 @@ class WhatsAppService {
     phone: string, 
     code: string, 
     magicLink: string, 
-    studentName: string = 'عزيزي العميل'
+    studentName: string = 'عزيزي العميل',
+    options?: { branchId?: string | null; branchName?: string | null }
   ): Promise<{ success: boolean; simulated?: boolean }> {
+    const brandName = options?.branchName || 'UniFood';
     const text = 
-`🍔 *UniFood - تفعيل حسابك في UniFood* 🚀
+`🍔 *${brandName} - تفعيل حسابك* 🚀
 
 أهلاً بك يا *${studentName}*!
-كود تفعيل رقم هاتفك هو:
+كود تفعيل رقم هاتفك في *${brandName}* هو:
 👉 *${code}* 👈
 
 ✨ *أو للتفعيل السريع بضغطة واحدة دون كتابة الكود:*
@@ -730,9 +737,9 @@ class WhatsAppService {
 🔗 ${magicLink}
 
 ⏱️ الكود والرابط صالحان لمدة 15 دقيقة.
-بالهنا والشفا، ونتمنى لك تجربة ممتعة مع UniFood! 🍔`;
+بالهنا والشفا، ونتمنى لك تجربة ممتعة مع ${brandName}! 🍔`;
 
-    const session = this.selectSessionForMessage({ type: 'OTP' });
+    const session = this.selectSessionForMessage({ type: 'OTP', branchId: options?.branchId || undefined });
 
     if (session && session.isConnected && session.sock) {
       try {

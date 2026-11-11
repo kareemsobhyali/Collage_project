@@ -1,0 +1,238 @@
+import { Request } from "express";
+import jwt from "jsonwebtoken";
+import prisma from "../../prisma.js";
+import { JWT_SECRET, isTokenRevoked } from "../../middleware/auth.js";
+
+// دوال مساعدة لفحص صلاحية الكوبونات وتخصيص العميل والتطبيق التلقائي
+export function normalizeCustomerPromoPhone(phone?: string | null): string {
+  if (!phone) return "";
+  let cleaned = String(phone).replace(/\D/g, "");
+  if (cleaned.startsWith("0020")) cleaned = "0" + cleaned.slice(4);
+  else if (cleaned.startsWith("20") && cleaned.length === 12) cleaned = "0" + cleaned.slice(2);
+  return cleaned;
+}
+
+export function sanitizeIncomingPromoCode(raw?: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower === "null" || lower === "undefined" || lower === "nan" || lower === "false") {
+    return "";
+  }
+  return trimmed.toUpperCase();
+}
+
+export function isPromoBoundToSpecificCustomer(promo: any): boolean {
+  return Boolean(
+    (promo?.assignedUserId && String(promo.assignedUserId).trim()) ||
+    (promo?.assignedUserPhone && String(promo.assignedUserPhone).trim())
+  );
+}
+
+export function doesCustomerMatchBoundPromo(
+  promo: any,
+  user?: { id: string; phone?: string | null } | null
+): boolean {
+  if (!isPromoBoundToSpecificCustomer(promo)) return true;
+  if (!user) return false;
+
+  if (promo.assignedUserId && String(promo.assignedUserId).trim() === user.id) {
+    return true;
+  }
+
+  const promoPhone = normalizeCustomerPromoPhone(promo.assignedUserPhone);
+  const userPhone = normalizeCustomerPromoPhone(user.phone);
+  if (promoPhone && userPhone && promoPhone === userPhone) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isPromoValidForBranch(
+  promo: any,
+  branchId?: string | null,
+  branchSlug?: string | null
+): boolean {
+  if (!promo?.applicableBranchIds) return true;
+  const targetId = branchId ? String(branchId).trim() : "";
+  const targetSlug = branchSlug ? String(branchSlug).trim().toLowerCase() : "";
+
+  try {
+    const allowedBranches: string[] = JSON.parse(promo.applicableBranchIds);
+    if (Array.isArray(allowedBranches) && allowedBranches.length > 0) {
+      if (!targetId && !targetSlug) return false;
+      return allowedBranches.some((b) => {
+        const cleanB = String(b).trim();
+        return (
+          (targetId && cleanB === targetId) ||
+          (targetId && cleanB.toLowerCase() === targetId.toLowerCase()) ||
+          (targetSlug && cleanB.toLowerCase() === targetSlug)
+        );
+      });
+    }
+  } catch (_e) {
+    const allowedBranches = String(promo.applicableBranchIds)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (allowedBranches.length > 0) {
+      if (!targetId && !targetSlug) return false;
+      return allowedBranches.some((cleanB) => {
+        return (
+          (targetId && cleanB === targetId) ||
+          (targetId && cleanB.toLowerCase() === targetId.toLowerCase()) ||
+          (targetSlug && cleanB.toLowerCase() === targetSlug)
+        );
+      });
+    }
+  }
+  return true;
+}
+
+export async function extractOptionalCustomerUser(
+  req: Request
+): Promise<{ id: string; phone: string; name: string } | null> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  try {
+    const token = authHeader.split(" ")[1];
+    const decoded: any = jwt.verify(token, JWT_SECRET);
+    if (!decoded?.userId) return null;
+    if (await isTokenRevoked(`user_${decoded.userId}`, decoded.iat)) return null;
+    const u = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, phone: true, name: true },
+    });
+    return u || null;
+  } catch {
+    return null;
+  }
+}
+
+// دالة مساعدة للتحقق من وقوع التوقيت وأيام العمل (بتوقيت مصر) داخل مواعيد العمل الرسمية للفرع
+export function isBranchWithinWorkingHours(
+  openingTime?: string | null,
+  closingTime?: string | null,
+  targetDate?: Date,
+  workingDays?: string | null
+): boolean {
+  const base = targetDate || new Date();
+  const cairoDate = new Date(base.toLocaleString("en-US", { timeZone: "Africa/Cairo" }));
+
+  // التحقق من أيام العمل إذا كانت محددة explicitly
+  if (workingDays && workingDays.trim()) {
+    const wd = workingDays.trim();
+    const dayIndex = cairoDate.getDay(); // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+    if ((wd.includes("السبت - الخميس") || wd.includes("ماعدا الجمعة") || wd.includes("عدا الجمعة")) && dayIndex === 5) {
+      return false;
+    }
+    const arabicDays = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+    const arabicAlt = ["الاحد", "الاثنين", "الثلاثاء", "الاربعاء", "الخميس", "الجمعة", "السبت"];
+    if (!wd.includes("-") && !wd.includes("يوميا") && !wd.includes("يومياً") && !wd.includes("كل") && !wd.includes("طوال")) {
+      const hasAnyDayName = arabicDays.some((d, idx) => wd.includes(d) || wd.includes(arabicAlt[idx]));
+      if (hasAnyDayName && !wd.includes(arabicDays[dayIndex]) && !wd.includes(arabicAlt[dayIndex])) {
+        return false;
+      }
+    }
+  }
+
+  if (!openingTime || !closingTime) return true;
+  const openParts = openingTime.split(":").map(Number);
+  const closeParts = closingTime.split(":").map(Number);
+  if (openParts.length < 2 || closeParts.length < 2 || isNaN(openParts[0]) || isNaN(closeParts[0])) {
+    return true;
+  }
+  const openMins = openParts[0] * 60 + (openParts[1] || 0);
+  const closeMins = closeParts[0] * 60 + (closeParts[1] || 0);
+  if (openMins === closeMins) return true;
+
+  const currentMins = cairoDate.getHours() * 60 + cairoDate.getMinutes();
+
+  if (closeMins > openMins) {
+    return currentMins >= openMins && currentMins <= closeMins;
+  } else {
+    // في حال امتداد الدوام لما بعد منتصف الليل (مثال: 10:00 صباحاً حتى 02:00 فجراً)
+    return currentMins >= openMins || currentMins <= closeMins;
+  }
+}
+
+// دالة مساعدة للتحقق من صلاحية وقت وأيام عرض التوصيل المجاني
+export function isFreeDeliveryTimeValid(
+  daysStr?: string | null,
+  startTime?: string | null,
+  endTime?: string | null,
+  targetDate?: Date
+): boolean {
+  const base = targetDate || new Date();
+  const cairoDate = new Date(base.toLocaleString("en-US", { timeZone: "Africa/Cairo" }));
+
+  // التحقق من أيام الأسبوع إذا تم تحديدها
+  if (daysStr && daysStr.trim()) {
+    const raw = daysStr.trim();
+    // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+    const dayIndex = cairoDate.getDay();
+    const dayCodes = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    const currentCode = dayCodes[dayIndex];
+    const arabicDays = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+    const arabicAlt = ["الاحد", "الاثنين", "الثلاثاء", "الاربعاء", "الخميس", "الجمعة", "السبت"];
+
+    const upperRaw = raw.toUpperCase();
+    const matchesCurrentDay =
+      upperRaw.includes(currentCode) ||
+      raw.includes(arabicDays[dayIndex]) ||
+      raw.includes(arabicAlt[dayIndex]) ||
+      raw.split(",").map((s) => s.trim()).includes(String(dayIndex));
+
+    if (!matchesCurrentDay) {
+      return false;
+    }
+  }
+
+  // التحقق من نافذة الساعات اليومية إذا تم تحديدها
+  if (startTime && endTime && startTime.trim() && endTime.trim()) {
+    const sParts = startTime.trim().split(":").map(Number);
+    const eParts = endTime.trim().split(":").map(Number);
+    if (sParts.length >= 2 && eParts.length >= 2 && !isNaN(sParts[0]) && !isNaN(eParts[0])) {
+      const sMins = sParts[0] * 60 + (sParts[1] || 0);
+      const eMins = eParts[0] * 60 + (eParts[1] || 0);
+      if (sMins !== eMins) {
+        const currentMins = cairoDate.getHours() * 60 + cairoDate.getMinutes();
+        if (eMins > sMins) {
+          if (currentMins < sMins || currentMins > eMins) return false;
+        } else {
+          // امتداد بعد منتصف الليل
+          if (currentMins < sMins && currentMins > eMins) return false;
+        }
+      }
+    }
+  }
+
+  return true;
+}
+
+export function computeBranchCrowdInfo(activeKitchenOrders: number) {
+  if (activeKitchenOrders >= 6) {
+    return {
+      activeKitchenOrders,
+      crowdLevel: "HIGH" as const,
+      crowdLabel: "ضغط عالي وقت البريك",
+      estimatedPrepMins: "30-40 د",
+    };
+  }
+  if (activeKitchenOrders >= 3) {
+    return {
+      activeKitchenOrders,
+      crowdLevel: "MEDIUM" as const,
+      crowdLabel: "متوسط الازدحام",
+      estimatedPrepMins: "20-25 د",
+    };
+  }
+  return {
+    activeKitchenOrders,
+    crowdLevel: "LOW" as const,
+    crowdLabel: "هادئ الآن • تجهيز سريع",
+    estimatedPrepMins: "10-15 د",
+  };
+}

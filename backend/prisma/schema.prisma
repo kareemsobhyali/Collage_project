@@ -9,8 +9,11 @@ generator client {
 
 model User {
   id              String        @id @default(uuid())
+  branchId        String?       // معرّف الفرع الذي يتبعه حساب العميل لعزل كل مطعم عن الآخر (null = الحساب العام/الأدمن)
+  branch          Branch?       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  scopeKey        String        @default("GLOBAL") // "GLOBAL" أو branchId لضمان تسجيل نفس الرقم بشكل مستقل في كل فرع
   name            String
-  phone           String        @unique
+  phone           String
   password        String
   role            String        @default("CUSTOMER") // "CUSTOMER" | "SUPERADMIN"
   loyaltyPoints   Int           @default(0)          // نقاط الولاء الجامعية
@@ -23,6 +26,11 @@ model User {
   orders          Order[]
   addresses       UserAddress[]
   branchBlocks    BranchBlockedCustomer[]
+
+  @@unique([phone, scopeKey])
+  @@index([phone])
+  @@index([branchId])
+  @@index([scopeKey])
 }
 
 model Branch {
@@ -74,6 +82,7 @@ model Branch {
   flashDeals        FlashDeal[]
   whatsAppAccounts  WhatsAppAccount[]
   blockedCustomers  BranchBlockedCustomer[]
+  customers         User[]
 
   @@index([isActive])
   @@index([operationalStatus])
@@ -390,18 +399,21 @@ model GroupCartItem {
 model PasswordResetToken {
   id        String   @id @default(uuid())
   phone     String
+  scopeKey  String   @default("GLOBAL")
   token     String
   expiresAt DateTime
   used      Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([phone])
+  @@index([phone, scopeKey])
   @@index([phone, token])
 }
 
 model PhoneVerificationToken {
   id        String   @id @default(uuid())
   phone     String
+  scopeKey  String   @default("GLOBAL")
   code      String   // كود تفعيل 6 أرقام
   token     String   @unique // معرّف مشفر لرابط التفعيل السريع
   expiresAt DateTime
@@ -409,6 +421,7 @@ model PhoneVerificationToken {
   createdAt DateTime @default(now())
 
   @@index([phone])
+  @@index([phone, scopeKey])
   @@index([token])
   @@index([phone, code])
 }

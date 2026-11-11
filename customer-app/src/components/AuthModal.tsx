@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { User, Phone, Lock, X, ArrowLeft, ArrowRight, AlertCircle, KeyRound, MessageSquare, Check, RefreshCw } from 'lucide-react';
-import { api } from '../services/api';
+import { api, saveCustomerSessionForScope, getFullImageUrl } from '../services/api';
 
 interface AuthModalProps {
+  branch?: any | null;
   onSuccess: (user: any, token: string) => void;
   onClose: () => void;
 }
 
 type AuthMode = 'LOGIN' | 'REGISTER' | 'FORGOT_PHONE' | 'FORGOT_OTP' | 'VERIFY_PHONE';
 
-export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ branch, onSuccess, onClose }) => {
+  const activeBranchId = branch?.id || null;
   const [mode, setMode] = useState<AuthMode>('LOGIN');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -51,13 +53,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
     try {
       let res;
       if (mode === 'LOGIN') {
-        res = await api.login(cleanPhone, password);
+        res = await api.login(cleanPhone, password, activeBranchId);
       } else {
         if (!name.trim()) throw new Error('الرجاء إدخال الاسم بالكامل');
         if (!/^01[0125][0-9]{8}$/.test(cleanPhone)) {
           throw new Error('يرجى إدخال رقم موبايل مصري صحيح مكون من 11 رقماً يبدأ بـ 010 أو 011 أو 012 أو 015');
         }
-        res = await api.register(name.trim(), cleanPhone, password, otpChannel);
+        res = await api.register(name.trim(), cleanPhone, password, otpChannel, activeBranchId);
       }
 
       if (res.requireVerification) {
@@ -90,17 +92,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
 
       // إذا كان الحساب مدير عام للمنظومة (SuperAdmin)
       if (res.user?.role === 'SUPERADMIN' || res.role === 'SUPERADMIN') {
-        localStorage.setItem('admin_token', res.token);
-        localStorage.setItem('admin_user', JSON.stringify(res.user));
-        localStorage.setItem('customer_token', res.token);
-        localStorage.setItem('customer_user', JSON.stringify(res.user));
+        saveCustomerSessionForScope(res.token, res.user, null);
         onSuccess(res.user, res.token);
         onClose();
         return;
       }
 
-      localStorage.setItem('customer_token', res.token);
-      localStorage.setItem('customer_user', JSON.stringify(res.user));
+      saveCustomerSessionForScope(res.token, res.user, res.user?.branchId || activeBranchId);
       onSuccess(res.user, res.token);
       onClose();
     } catch (err: any) {
@@ -130,7 +128,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
     const channelToUse = forcedChannel || otpChannel;
     try {
       setLoading(true);
-      const res = await api.forgotPassword(cleanPhone, channelToUse);
+      const res = await api.forgotPassword(cleanPhone, channelToUse, activeBranchId);
       if (res.channel) setOtpChannel(res.channel);
       setSuccessMsg(res.message || (channelToUse === 'SMS' ? 'تم إرسال كود التحقق في رسالة SMS لهاتفك 📱' : 'تم إرسال كود التحقق إلى واتساب الخاص بك! 💬'));
       setMode('FORGOT_OTP');
@@ -149,7 +147,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
     const channelToUse = forcedChannel || otpChannel;
     try {
       setLoading(true);
-      const res = await api.forgotPassword(cleanPhone, channelToUse);
+      const res = await api.forgotPassword(cleanPhone, channelToUse, activeBranchId);
       if (res.channel) setOtpChannel(res.channel);
       setSuccessMsg(res.message || (channelToUse === 'SMS' ? 'تمت إعادة إرسال كود جديد عبر SMS 📱' : 'تمت إعادة إرسال كود جديد إلى واتساب 💬'));
       setResendCooldown(60);
@@ -183,9 +181,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
 
     try {
       setLoading(true);
-      const res = await api.resetPassword(cleanPhone, cleanOtp, newPassword);
-      localStorage.setItem('customer_token', res.token);
-      localStorage.setItem('customer_user', JSON.stringify(res.user));
+      const res = await api.resetPassword(cleanPhone, cleanOtp, newPassword, activeBranchId);
+      saveCustomerSessionForScope(res.token, res.user, res.user?.branchId || activeBranchId);
       onSuccess(res.user, res.token);
       onClose();
     } catch (err: any) {
@@ -208,9 +205,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
 
     try {
       setLoading(true);
-      const res = await api.verifyPhoneCode(cleanPhone, cleanVerifyCode);
-      localStorage.setItem('customer_token', res.token);
-      localStorage.setItem('customer_user', JSON.stringify(res.user));
+      const res = await api.verifyPhoneCode(cleanPhone, cleanVerifyCode, activeBranchId);
+      saveCustomerSessionForScope(res.token, res.user, res.user?.branchId || activeBranchId);
       onSuccess(res.user, res.token);
       onClose();
     } catch (err: any) {
@@ -227,7 +223,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
     const channelToUse = forcedChannel || otpChannel;
     try {
       setLoading(true);
-      const res = await api.resendVerificationOtp(cleanPhone, channelToUse);
+      const res = await api.resendVerificationOtp(cleanPhone, channelToUse, activeBranchId);
       if (res.channel) setOtpChannel(res.channel);
       setSuccessMsg(res.message || (channelToUse === 'SMS' ? 'تم إرسال كود ورابط تفعيل جديد عبر SMS 📱' : 'تم إرسال كود ورابط تفعيل جديد إلى واتساب الرقم 💬'));
       setResendCooldown(60);
@@ -251,9 +247,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
           <span className="text-xs font-black">رجوع</span>
         </button>
 
-        <div className="font-black text-sm sm:text-base text-slate-900">
-          {mode === 'LOGIN' && 'تسجيل الدخول'}
-          {mode === 'REGISTER' && 'إنشاء حساب جديد'}
+        <div className="font-black text-sm sm:text-base text-slate-900 truncate max-w-[60%]">
+          {mode === 'LOGIN' && (branch?.name ? `دخول - ${branch.name}` : 'تسجيل الدخول')}
+          {mode === 'REGISTER' && (branch?.name ? `حساب جديد - ${branch.name}` : 'إنشاء حساب جديد')}
           {mode === 'FORGOT_PHONE' && 'استعادة كلمة المرور'}
           {mode === 'FORGOT_OTP' && 'تأكيد كود الواتساب'}
           {mode === 'VERIFY_PHONE' && 'تفعيل رقم الهاتف'}
@@ -274,23 +270,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose }) => {
         <div className="bg-white rounded-3xl w-full max-w-md p-6 sm:p-8 shadow-xl border border-slate-200/80 my-4 sm:my-auto pb-safe">
         {/* Header Icon & Title */}
         <div className="text-center mb-6">
-          <div className="w-14 h-14 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-2xl mx-auto flex items-center justify-center font-black text-xl mb-3">
-            {mode === 'LOGIN' && '🍔'}
-            {mode === 'REGISTER' && '✨'}
-            {mode === 'FORGOT_PHONE' && '📲'}
-            {mode === 'FORGOT_OTP' && '🔐'}
-            {mode === 'VERIFY_PHONE' && '💬'}
-          </div>
+          {branch?.logoUrl ? (
+            <img
+              src={getFullImageUrl(branch.logoUrl)}
+              alt={branch.name}
+              className="w-14 h-14 rounded-2xl object-cover border border-indigo-100 shadow-sm mx-auto mb-3"
+            />
+          ) : (
+            <div className="w-14 h-14 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-2xl mx-auto flex items-center justify-center font-black text-xl mb-3">
+              {mode === 'LOGIN' && '🍔'}
+              {mode === 'REGISTER' && '✨'}
+              {mode === 'FORGOT_PHONE' && '📲'}
+              {mode === 'FORGOT_OTP' && '🔐'}
+              {mode === 'VERIFY_PHONE' && '💬'}
+            </div>
+          )}
           <h2 className="text-xl font-black text-slate-900">
-            {mode === 'LOGIN' && 'تسجيل الدخول'}
-            {mode === 'REGISTER' && 'إنشاء حساب جديد'}
+            {mode === 'LOGIN' && (branch?.name ? `تسجيل الدخول في ${branch.name}` : 'تسجيل الدخول')}
+            {mode === 'REGISTER' && (branch?.name ? `إنشاء حساب في ${branch.name}` : 'إنشاء حساب جديد')}
             {mode === 'FORGOT_PHONE' && 'استعادة كلمة المرور'}
             {mode === 'FORGOT_OTP' && 'تأكيد كود الواتساب'}
             {mode === 'VERIFY_PHONE' && 'تفعيل رقم الهاتف'}
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            {mode === 'LOGIN' && 'سجل دخولك لتتمكن من إتمام الطلب ومتابعته'}
-            {mode === 'REGISTER' && 'أنشئ حسابك في ثوانٍ برقم موبايل مصري'}
+            {mode === 'LOGIN' && (branch?.name ? `حساب خاص ومستقل بعملاء ${branch.name} فقط` : 'سجل دخولك لتتمكن من إتمام الطلب ومتابعته')}
+            {mode === 'REGISTER' && (branch?.name ? `أنشئ حساباً مستقلاً في ${branch.name} برقم موبايلك المصري` : 'أنشئ حسابك في ثوانٍ برقم موبايل مصري')}
             {mode === 'FORGOT_PHONE' && 'أدخل رقم هاتفك وسنرسل كود التحقق إلى واتساب فوراً'}
             {mode === 'FORGOT_OTP' && `تم إرسال كود التأكيد إلى واتساب الرقم ${cleanPhone}`}
             {mode === 'VERIFY_PHONE' && `تم إرسال كود ورابط التفعيل إلى واتساب الرقم ${cleanPhone}`}

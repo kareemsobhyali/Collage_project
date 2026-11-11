@@ -1273,7 +1273,7 @@ export async function seedMockDatabase() {
 
   // 7. الطلاب والمحافظ (تحديث أو إنشاء آمن)
   async function upsertStudent(phone: string, studentData: any) {
-    let student = await prisma.user.findUnique({ where: { phone } });
+    let student = await prisma.user.findFirst({ where: { phone, scopeKey: "GLOBAL" } });
     if (student) {
       student = await prisma.user.update({
         where: { id: student.id },
@@ -1281,7 +1281,7 @@ export async function seedMockDatabase() {
       });
     } else {
       student = await prisma.user.create({
-        data: { ...studentData, phone },
+        data: { ...studentData, phone, scopeKey: "GLOBAL" },
       });
     }
     return student;

@@ -124,5 +124,7 @@ publish-*/
 docs/
 backend/test/
 test/
+.agents/
+
 
 

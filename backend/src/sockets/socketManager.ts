@@ -287,28 +287,40 @@ export function initSocket(server: any): SocketIOServer {
       }
     });
 
-    // العميل يتابع حالة طلبه المباشرة
+    // التحقق من أن المتصل طرف أصيل في الطلب (العميل صاحبه، الفرع المنفذ، الطيار المسند، أو الإدارة)
+    const getAuthorizedOrder = async (orderId: string) => {
+      if (!authUser || !orderId || typeof orderId !== "string") return null;
+      const order = await prisma.order.findUnique({
+        where: { id: orderId },
+        select: {
+          id: true,
+          orderNumber: true,
+          userId: true,
+          branchId: true,
+          driverId: true,
+          customerName: true,
+          driver: { select: { name: true } },
+        },
+      });
+      if (!order) return null;
+      const isAdmin = authUser.kind === "USER" && authUser.role === "SUPERADMIN";
+      const isOwnerCustomer = authUser.kind === "USER" && Boolean(authUser.userId) && order.userId === authUser.userId;
+      const isOwnerBranch = authUser.kind === "BRANCH" && Boolean(authUser.branchId) && order.branchId === authUser.branchId;
+      const isAssignedDriver = authUser.kind === "DRIVER" && Boolean(authUser.driverId) && order.driverId === authUser.driverId;
+      if (!isAdmin && !isOwnerCustomer && !isOwnerBranch && !isAssignedDriver) return null;
+      return { order, isAdmin, isOwnerCustomer, isOwnerBranch, isAssignedDriver };
+    };
+
+    // العميل يتابع حالة طلبه المباشرة (فقط لأطراف الطلب المصرح لهم)
     socket.on("join_order", async (orderId: string) => {
       if (!orderId || typeof orderId !== "string") return;
       try {
-        const order = await prisma.order.findUnique({
-          where: { id: orderId },
-          select: { id: true, userId: true, branchId: true, driverId: true },
-        });
-        if (!order) return;
-        if (authUser) {
-          if (
-            authUser.role === "SUPERADMIN" ||
-            (authUser.userId && order.userId === authUser.userId) ||
-            (authUser.branchId && order.branchId === authUser.branchId) ||
-            (authUser.driverId && order.driverId === authUser.driverId)
-          ) {
-            socket.join(`order_${orderId}`);
-            return;
-          }
+        const access = await getAuthorizedOrder(orderId);
+        if (access) {
+          socket.join(`order_${orderId}`);
+        } else {
+          console.warn(`[Socket Security] Unauthorized attempt to join order_${orderId}`);
         }
-        // السماح للعميل الحامل لمعرف الطلب بالانضمام لتلقي التحديثات اللحظية لطلبه
-        socket.join(`order_${orderId}`);
       } catch (_e) {}
     });
 
@@ -338,7 +350,7 @@ export function initSocket(server: any): SocketIOServer {
     socket.on("join_user", (userId: string) => {
       if (!userId) return;
       const currentUid = authUser?.userId;
-      if (!authUser || authUser.role === "SUPERADMIN" || currentUid === userId) {
+      if (authUser && (authUser.role === "SUPERADMIN" || currentUid === userId)) {
         socket.join(`user_${userId}`);
         setAppSessionState("STUDENT", userId, socket.id, "foreground");
       } else {
@@ -415,30 +427,6 @@ export function initSocket(server: any): SocketIOServer {
       }
       io?.to("admin_dashboard").emit("driver_location_updated", payload);
     });
-
-    // التحقق من أن المتصل طرف أصيل في الطلب (العميل صاحبه، الفرع المنفذ، الطيار المسند، أو الإدارة)
-    const getAuthorizedOrder = async (orderId: string) => {
-      if (!authUser || !orderId || typeof orderId !== "string") return null;
-      const order = await prisma.order.findUnique({
-        where: { id: orderId },
-        select: {
-          id: true,
-          orderNumber: true,
-          userId: true,
-          branchId: true,
-          driverId: true,
-          customerName: true,
-          driver: { select: { name: true } },
-        },
-      });
-      if (!order) return null;
-      const isAdmin = authUser.kind === "USER" && authUser.role === "SUPERADMIN";
-      const isOwnerCustomer = authUser.kind === "USER" && Boolean(authUser.userId) && order.userId === authUser.userId;
-      const isOwnerBranch = authUser.kind === "BRANCH" && Boolean(authUser.branchId) && order.branchId === authUser.branchId;
-      const isAssignedDriver = authUser.kind === "DRIVER" && Boolean(authUser.driverId) && order.driverId === authUser.driverId;
-      if (!isAdmin && !isOwnerCustomer && !isOwnerBranch && !isAssignedDriver) return null;
-      return { order, isAdmin, isOwnerCustomer, isOwnerBranch, isAssignedDriver };
-    };
 
     // جلب آخر موقع مسجل للطيار عند فتح شاشة التتبع (فقط لأطراف طلب نشط مسند لهذا الطيار أو للإدارة)
     socket.on("get_driver_location", async (driverId: string, callback?: (loc: any) => void) => {
@@ -716,10 +704,15 @@ export function notifyGroupCartUpdated(shareCode: string, cartData: any): void {
 
 export function notifyBranchStatusChanged(branchId: string, statusData: any): void {
   if (io) {
+    const safeData = statusData && typeof statusData === "object" ? { ...statusData } : {};
+    delete safeData.settingsPassword;
+    delete safeData.managerPassword;
+    delete safeData.password;
+
     const payload = {
       branchId,
       isOnline: isBranchOnline(branchId),
-      ...statusData,
+      ...safeData,
     };
     // بث عام لجميع العملاء وتطبيق الديسكتوب
     io.emit("branch_status_updated", payload);

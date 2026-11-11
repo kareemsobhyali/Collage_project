@@ -113,13 +113,100 @@ export const isBranchOpenByHours = (
   }
 };
 
+let activeAuthBranchId: string | null = null;
+
+export function setActiveCustomerBranchScope(branchId?: string | null): void {
+  activeAuthBranchId = branchId ? String(branchId).trim() : null;
+  if (typeof window === 'undefined') return;
+  try {
+    if (activeAuthBranchId) {
+      sessionStorage.setItem('unifood_active_auth_branch_id', activeAuthBranchId);
+    } else {
+      sessionStorage.removeItem('unifood_active_auth_branch_id');
+    }
+  } catch {}
+}
+
+export function getActiveCustomerBranchScope(): string | null {
+  if (activeAuthBranchId) return activeAuthBranchId;
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = sessionStorage.getItem('unifood_active_auth_branch_id');
+    if (saved && saved.trim()) return saved.trim();
+  } catch {}
+  return null;
+}
+
+export function getCustomerTokenForScope(branchId?: string | null): string | null {
+  if (typeof window === 'undefined') return null;
+  const scope = branchId !== undefined ? (branchId ? String(branchId).trim() : null) : getActiveCustomerBranchScope();
+  if (scope) {
+    return localStorage.getItem(`customer_token_${scope}`);
+  }
+  return localStorage.getItem('customer_token_GLOBAL') || localStorage.getItem('admin_token') || null;
+}
+
+export function getCustomerUserForScope(branchId?: string | null): any | null {
+  if (typeof window === 'undefined') return null;
+  const scope = branchId !== undefined ? (branchId ? String(branchId).trim() : null) : getActiveCustomerBranchScope();
+  try {
+    const raw = scope
+      ? localStorage.getItem(`customer_user_${scope}`)
+      : (localStorage.getItem('customer_user_GLOBAL') || localStorage.getItem('admin_user'));
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCustomerSessionForScope(token: string, user: any, branchId?: string | null): void {
+  if (typeof window === 'undefined' || !token || !user) return;
+  if (user.role === 'SUPERADMIN') {
+    localStorage.setItem('admin_token', token);
+    localStorage.setItem('admin_user', JSON.stringify(user));
+    localStorage.setItem('customer_token_GLOBAL', token);
+    localStorage.setItem('customer_user_GLOBAL', JSON.stringify(user));
+    return;
+  }
+  const resolvedBranch = branchId !== undefined ? branchId : (user.branchId || getActiveCustomerBranchScope());
+  const scope = resolvedBranch ? String(resolvedBranch).trim() : null;
+  const tokenKey = scope ? `customer_token_${scope}` : 'customer_token_GLOBAL';
+  const userKey = scope ? `customer_user_${scope}` : 'customer_user_GLOBAL';
+  localStorage.setItem(tokenKey, token);
+  localStorage.setItem(userKey, JSON.stringify(user));
+}
+
+export function updateCustomerUserForScope(user: any, branchId?: string | null): void {
+  if (typeof window === 'undefined' || !user) return;
+  if (user.role === 'SUPERADMIN') {
+    localStorage.setItem('admin_user', JSON.stringify(user));
+    localStorage.setItem('customer_user_GLOBAL', JSON.stringify(user));
+    return;
+  }
+  const resolvedBranch = branchId !== undefined ? branchId : (user.branchId || getActiveCustomerBranchScope());
+  const scope = resolvedBranch ? String(resolvedBranch).trim() : null;
+  const userKey = scope ? `customer_user_${scope}` : 'customer_user_GLOBAL';
+  localStorage.setItem(userKey, JSON.stringify(user));
+}
+
+export function clearCustomerSessionForScope(branchId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  const scope = branchId !== undefined ? (branchId ? String(branchId).trim() : null) : getActiveCustomerBranchScope();
+  if (scope) {
+    localStorage.removeItem(`customer_token_${scope}`);
+    localStorage.removeItem(`customer_user_${scope}`);
+  } else {
+    localStorage.removeItem('customer_token_GLOBAL');
+    localStorage.removeItem('customer_user_GLOBAL');
+    localStorage.removeItem('customer_token');
+    localStorage.removeItem('customer_user');
+    localStorage.removeItem('admin_token');
+    localStorage.removeItem('admin_user');
+  }
+}
+
 function getHeaders(isFormData: boolean = false): HeadersInit {
-  const token =
-    localStorage.getItem('customer_token') ||
-    localStorage.getItem('admin_token') ||
-    localStorage.getItem('driver_token') ||
-    localStorage.getItem('branch_token') ||
-    localStorage.getItem('token');
+  const token = getCustomerTokenForScope();
   const headers: Record<string, string> = {};
   if (!isFormData) {
     headers['Content-Type'] = 'application/json';
@@ -130,9 +217,42 @@ function getHeaders(isFormData: boolean = false): HeadersInit {
   return headers;
 }
 
+function getUploadHeaders(): HeadersInit {
+  let token: string | null = null;
+  if (typeof window !== 'undefined') {
+    const path = window.location.pathname.toLowerCase();
+    if (path.startsWith('/admin')) {
+      token = localStorage.getItem('admin_token') || getCustomerTokenForScope();
+    } else if (
+      path.startsWith('/manager') ||
+      path.startsWith('/restaurant') ||
+      path.startsWith('/partner') ||
+      path.startsWith('/branch-portal') ||
+      path.startsWith('/pos')
+    ) {
+      token = localStorage.getItem('branch_token') || localStorage.getItem('admin_token');
+    } else if (path.startsWith('/driver') || path.startsWith('/delivery') || path.startsWith('/elviery')) {
+      token = localStorage.getItem('driver_token');
+    }
+  }
+  if (!token) {
+    token =
+      getCustomerTokenForScope() ||
+      localStorage.getItem('branch_token') ||
+      localStorage.getItem('admin_token') ||
+      localStorage.getItem('driver_token');
+  }
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
 function getAdminHeaders(isFormData: boolean = false): HeadersInit {
   const token =
     localStorage.getItem('admin_token') ||
+    localStorage.getItem('customer_token_GLOBAL') ||
     localStorage.getItem('customer_token') ||
     localStorage.getItem('token');
   const headers: Record<string, string> = {};
@@ -175,12 +295,13 @@ function getDriverHeaders(isFormData: boolean = false): HeadersInit {
 }
 
 export const api = {
-  // 1. تسجيل مستخدم جديد
-  async register(name: string, phone: string, password: string, channel?: 'WHATSAPP' | 'SMS') {
+  // 1. تسجيل مستخدم جديد (معزول لكل فرع)
+  async register(name: string, phone: string, password: string, channel?: 'WHATSAPP' | 'SMS', branchId?: string | null) {
+    const resolvedBranchId = branchId !== undefined ? branchId : getActiveCustomerBranchScope();
     const res = await fetch(`${API_BASE_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, phone, password, channel }),
+      body: JSON.stringify({ name, phone, password, channel, branchId: resolvedBranchId || undefined }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -194,12 +315,13 @@ export const api = {
     return data;
   },
 
-  // 2. تسجيل الدخول
-  async login(phone: string, password: string) {
+  // 2. تسجيل الدخول (معزول لكل فرع)
+  async login(phone: string, password: string, branchId?: string | null) {
+    const resolvedBranchId = branchId !== undefined ? branchId : getActiveCustomerBranchScope();
     const res = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, password }),
+      body: JSON.stringify({ phone, password, branchId: resolvedBranchId || undefined }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -214,11 +336,12 @@ export const api = {
   },
 
   // 2.1 طلب كود استعادة كلمة المرور عبر الواتساب أو SMS
-  async forgotPassword(phone: string, channel?: 'WHATSAPP' | 'SMS') {
+  async forgotPassword(phone: string, channel?: 'WHATSAPP' | 'SMS', branchId?: string | null) {
+    const resolvedBranchId = branchId !== undefined ? branchId : getActiveCustomerBranchScope();
     const res = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, channel }),
+      body: JSON.stringify({ phone, channel, branchId: resolvedBranchId || undefined }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'فشل إرسال كود التحقق');
@@ -226,11 +349,12 @@ export const api = {
   },
 
   // 2.2 التحقق من صحة كود الواتساب أو الـ SMS
-  async verifyResetOtp(phone: string, otp: string) {
+  async verifyResetOtp(phone: string, otp: string, branchId?: string | null) {
+    const resolvedBranchId = branchId !== undefined ? branchId : getActiveCustomerBranchScope();
     const res = await fetch(`${API_BASE_URL}/auth/verify-reset-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, otp }),
+      body: JSON.stringify({ phone, otp, branchId: resolvedBranchId || undefined }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'كود التحقق غير صحيح');
@@ -238,11 +362,12 @@ export const api = {
   },
 
   // 2.3 تعيين كلمة المرور الجديدة بعد التحقق من كود الواتساب أو SMS
-  async resetPassword(phone: string, otp: string, newPassword: string) {
+  async resetPassword(phone: string, otp: string, newPassword: string, branchId?: string | null) {
+    const resolvedBranchId = branchId !== undefined ? branchId : getActiveCustomerBranchScope();
     const res = await fetch(`${API_BASE_URL}/auth/reset-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, otp, newPassword }),
+      body: JSON.stringify({ phone, otp, newPassword, branchId: resolvedBranchId || undefined }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'فشل تعيين كلمة المرور الجديدة');
@@ -250,11 +375,12 @@ export const api = {
   },
 
   // 2.4 تأكيد وتفعيل رقم الهاتف بواسطة كود الواتساب أو SMS
-  async verifyPhoneCode(phone: string, code: string) {
+  async verifyPhoneCode(phone: string, code: string, branchId?: string | null) {
+    const resolvedBranchId = branchId !== undefined ? branchId : getActiveCustomerBranchScope();
     const res = await fetch(`${API_BASE_URL}/auth/verify-phone-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, code }),
+      body: JSON.stringify({ phone, code, branchId: resolvedBranchId || undefined }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'كود التفعيل غير صحيح');
@@ -274,11 +400,12 @@ export const api = {
   },
 
   // 2.6 إعادة إرسال كود ورابط التفعيل عبر الواتساب أو SMS
-  async resendVerificationOtp(phone: string, channel?: 'WHATSAPP' | 'SMS') {
+  async resendVerificationOtp(phone: string, channel?: 'WHATSAPP' | 'SMS', branchId?: string | null) {
+    const resolvedBranchId = branchId !== undefined ? branchId : getActiveCustomerBranchScope();
     const res = await fetch(`${API_BASE_URL}/auth/resend-verification-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, channel }),
+      body: JSON.stringify({ phone, channel, branchId: resolvedBranchId || undefined }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'فشل إعادة إرسال كود التفعيل');
@@ -345,9 +472,13 @@ export const api = {
     return data;
   },
 
-  // 8. سجل طلبات العميل
+  // 8. سجل طلبات العميل (معزول لكل فرع)
   async getMyOrders() {
-    const res = await fetch(`${API_BASE_URL}/customer/my-orders`, {
+    const scopeBranch = getActiveCustomerBranchScope();
+    const url = scopeBranch
+      ? `${API_BASE_URL}/customer/my-orders?branchId=${encodeURIComponent(scopeBranch)}`
+      : `${API_BASE_URL}/customer/my-orders`;
+    const res = await fetch(url, {
       headers: getHeaders(),
     });
     const data = await res.json();
@@ -440,7 +571,7 @@ export const api = {
     formData.append('image', file);
     const res = await fetch(`${API_BASE_URL}/upload`, {
       method: 'POST',
-      headers: getHeaders(true),
+      headers: getUploadHeaders(),
       body: formData,
     });
     const data = await res.json();
@@ -454,7 +585,7 @@ export const api = {
     formData.append('audio', file);
     const res = await fetch(`${API_BASE_URL}/upload/audio`, {
       method: 'POST',
-      headers: getHeaders(true),
+      headers: getAdminHeaders(true),
       body: formData,
     });
     const data = await res.json();

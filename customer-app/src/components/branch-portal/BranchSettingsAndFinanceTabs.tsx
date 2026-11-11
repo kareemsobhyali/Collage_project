@@ -1,0 +1,563 @@
+import React from 'react';
+import {
+  CheckCircle2,
+  Store,
+  Clock,
+  CreditCard,
+  Printer,
+  ShieldCheck,
+  RotateCw,
+  TrendingUp,
+} from 'lucide-react';
+
+interface BranchSettingsAndFinanceTabsProps {
+  activeTab: string;
+  // Settings props
+  profileSaveSuccess: boolean;
+  onSaveBranchSettings: (e: React.FormEvent) => void;
+  editName: string;
+  setEditName: (val: string) => void;
+  editPhone: string;
+  setEditPhone: (val: string) => void;
+  editAddress: string;
+  setEditAddress: (val: string) => void;
+  editCuisine: string;
+  setEditCuisine: (val: string) => void;
+  editOpeningTime: string;
+  setEditOpeningTime: (val: string) => void;
+  editClosingTime: string;
+  setEditClosingTime: (val: string) => void;
+  editCashEnabled: boolean;
+  setEditCashEnabled: (val: boolean) => void;
+  editVodafoneCashEnabled: boolean;
+  setEditVodafoneCashEnabled: (val: boolean) => void;
+  editVodafoneCashNumber: string;
+  setEditVodafoneCashNumber: (val: string) => void;
+  editInstapayEnabled: boolean;
+  setEditInstapayEnabled: (val: boolean) => void;
+  editInstapayUsername: string;
+  setEditInstapayUsername: (val: string) => void;
+  editRequirePaymentProof: boolean;
+  setEditRequirePaymentProof: (val: boolean) => void;
+  editReceiptHeader: string;
+  setEditReceiptHeader: (val: string) => void;
+  editReceiptFooter: string;
+  setEditReceiptFooter: (val: string) => void;
+  cashbackEnabled: boolean;
+  setCashbackEnabled: (val: boolean) => void;
+  cashbackPercentage: number;
+  setCashbackPercentage: (val: number) => void;
+  savingCashback: boolean;
+  onSaveCashback: () => void;
+  onOpenChangePassword: () => void;
+  savingProfile: boolean;
+  // Finance props
+  stats: any;
+  loadingStats: boolean;
+  onRefreshStats: () => void;
+}
+
+export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabsProps> = ({
+  activeTab,
+  profileSaveSuccess,
+  onSaveBranchSettings,
+  editName,
+  setEditName,
+  editPhone,
+  setEditPhone,
+  editAddress,
+  setEditAddress,
+  editCuisine,
+  setEditCuisine,
+  editOpeningTime,
+  setEditOpeningTime,
+  editClosingTime,
+  setEditClosingTime,
+  editCashEnabled,
+  setEditCashEnabled,
+  editVodafoneCashEnabled,
+  setEditVodafoneCashEnabled,
+  editVodafoneCashNumber,
+  setEditVodafoneCashNumber,
+  editInstapayEnabled,
+  setEditInstapayEnabled,
+  editInstapayUsername,
+  setEditInstapayUsername,
+  editRequirePaymentProof,
+  setEditRequirePaymentProof,
+  editReceiptHeader,
+  setEditReceiptHeader,
+  editReceiptFooter,
+  setEditReceiptFooter,
+  cashbackEnabled,
+  setCashbackEnabled,
+  cashbackPercentage,
+  setCashbackPercentage,
+  savingCashback,
+  onSaveCashback,
+  onOpenChangePassword,
+  savingProfile,
+  stats,
+  loadingStats,
+  onRefreshStats,
+}) => {
+  if (activeTab === 'SETTINGS') {
+    return (
+      <form onSubmit={onSaveBranchSettings} className="space-y-6">
+        {profileSaveSuccess && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-black flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>تم حفظ وتحديث بيانات وإعدادات المطعم بنجاح! 🎉</span>
+          </div>
+        )}
+
+        {/* General Info */}
+        <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 space-y-4">
+          <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <Store className="w-4 h-4 text-purple-600" />
+            <span>بيانات المطعم الأساسية</span>
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">اسم المطعم *</label>
+              <input
+                type="text"
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">
+                هاتف المطعم / الكاشير *
+              </label>
+              <input
+                type="text"
+                required
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">عنوان المطعم</label>
+              <input
+                type="text"
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">
+                نوع المأكولات / التصنيف
+              </label>
+              <input
+                type="text"
+                value={editCuisine}
+                onChange={(e) => setEditCuisine(e.target.value)}
+                placeholder="مثلاً: وافل وكريب وحلويات"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Working Hours */}
+        <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 space-y-4">
+          <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <Clock className="w-4 h-4 text-purple-600" />
+            <span>مواعيد العمل اليومية</span>
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">ساعة الفتح يومياً</label>
+              <input
+                type="time"
+                value={editOpeningTime}
+                onChange={(e) => setEditOpeningTime(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">ساعة الإغلاق يومياً</label>
+              <input
+                type="time"
+                value={editClosingTime}
+                onChange={(e) => setEditClosingTime(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Payment Methods */}
+        <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 space-y-4">
+          <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <CreditCard className="w-4 h-4 text-purple-600" />
+            <span>طرق الدفع الإلكتروني واستلام الأموال</span>
+          </h3>
+          <div className="space-y-3 text-xs">
+            {/* Cash */}
+            <label className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200 cursor-pointer">
+              <span className="font-bold text-slate-900">
+                الدفع كاش عند الاستلام (Cash on Delivery)
+              </span>
+              <input
+                type="checkbox"
+                checked={editCashEnabled}
+                onChange={(e) => setEditCashEnabled(e.target.checked)}
+                className="w-4 h-4 text-purple-600 rounded"
+              />
+            </label>
+
+            {/* Vodafone Cash */}
+            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="font-bold text-slate-900">
+                  محفظة فودافون كاش (Vodafone Cash)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={editVodafoneCashEnabled}
+                  onChange={(e) => setEditVodafoneCashEnabled(e.target.checked)}
+                  className="w-4 h-4 text-purple-600 rounded"
+                />
+              </label>
+              {editVodafoneCashEnabled && (
+                <input
+                  type="text"
+                  placeholder="رقم محفظة فودافون كاش للتحويل"
+                  value={editVodafoneCashNumber}
+                  onChange={(e) => setEditVodafoneCashNumber(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono text-xs"
+                />
+              )}
+            </div>
+
+            {/* Instapay */}
+            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="font-bold text-slate-900">تحويل انستاباي (InstaPay)</span>
+                <input
+                  type="checkbox"
+                  checked={editInstapayEnabled}
+                  onChange={(e) => setEditInstapayEnabled(e.target.checked)}
+                  className="w-4 h-4 text-purple-600 rounded"
+                />
+              </label>
+              {editInstapayEnabled && (
+                <input
+                  type="text"
+                  placeholder="اسم المستخدم أو رابط حساب انستاباي (IPA / Username)"
+                  value={editInstapayUsername}
+                  onChange={(e) => setEditInstapayUsername(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono text-xs"
+                />
+              )}
+            </div>
+
+            {/* Require receipt proof */}
+            <label className="flex items-center justify-between p-3 bg-purple-50/50 rounded-2xl border border-purple-200 cursor-pointer">
+              <span className="font-bold text-purple-900">
+                إلزام العميل برفع صورة إيصال التحويل عند الدفع بالمحفظة/انستاباي
+              </span>
+              <input
+                type="checkbox"
+                checked={editRequirePaymentProof}
+                onChange={(e) => setEditRequirePaymentProof(e.target.checked)}
+                className="w-4 h-4 text-purple-600 rounded"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Receipt & Bill Settings */}
+        <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 space-y-4">
+          <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <Printer className="w-4 h-4 text-purple-600" />
+            <span>تخصيص البون وفاتورة الاستلام المطبوعة</span>
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">
+                اسم المطعم في أعلى البون
+              </label>
+              <input
+                type="text"
+                value={editReceiptHeader}
+                onChange={(e) => setEditReceiptHeader(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">رسالة أسفل البون</label>
+              <input
+                type="text"
+                value={editReceiptFooter}
+                onChange={(e) => setEditReceiptFooter(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Cashback & Loyalty Program Settings */}
+        <div className="bg-gradient-to-br from-amber-50 via-white to-purple-50 p-4 sm:p-5 rounded-3xl border-2 border-amber-200/90 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center font-black text-base shadow-sm">
+                💰
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  برنامج الكاش باك ومكافأة العملاء (Cashback)
+                </h3>
+                <p className="text-[11px] text-slate-500 font-medium">
+                  التحكم في تشغيل أو إيقاف الكاش باك لفرعك وتحديد النسبة المئوية للمكافأة
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-black ${
+                cashbackEnabled
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  : 'bg-slate-100 text-slate-600 border border-slate-300'
+              }`}
+            >
+              {cashbackEnabled ? `مفعل بنسبة ${cashbackPercentage}%` : 'الكاش باك متوقف'}
+            </span>
+          </div>
+
+          {/* Toggle switch */}
+          <label className="flex items-center justify-between p-3.5 bg-white rounded-2xl border border-amber-200 shadow-2xs cursor-pointer hover:bg-amber-50/40 transition-colors">
+            <div>
+              <span className="font-black text-xs text-slate-900 block">
+                تشغيل الكاش باك على طلبات هذا الفرع
+              </span>
+              <span className="text-[11px] text-slate-500">
+                يحصل العميل على نقاط كاش باك في محفظته فور استلام واكتمال كل طلب ناجح
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={cashbackEnabled}
+              onChange={(e) => setCashbackEnabled(e.target.checked)}
+              className="w-5 h-5 text-amber-600 rounded cursor-pointer"
+            />
+          </label>
+
+          {cashbackEnabled && (
+            <div className="space-y-3 p-3.5 bg-white rounded-2xl border border-amber-200 shadow-2xs animate-fadeIn">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-black text-slate-800">
+                  نسبة الكاش باك المئوية (%)
+                </label>
+                <span className="text-xs font-mono font-black text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-lg border border-purple-200">
+                  {cashbackPercentage}% كاش باك
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {[3, 5, 10, 15, 20].map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => setCashbackPercentage(rate)}
+                    className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                      cashbackPercentage === rate
+                        ? 'bg-purple-600 text-white shadow-sm scale-105'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {rate}%
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="0.5"
+                  value={cashbackPercentage}
+                  onChange={(e) =>
+                    setCashbackPercentage(
+                      Math.max(0, Math.min(100, parseFloat(e.target.value) || 0))
+                    )
+                  }
+                  className="w-28 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-black text-slate-900 text-center"
+                />
+                <span className="text-xs text-slate-600 font-bold">% مئوية من قيمة الطلب</span>
+                <button
+                  type="button"
+                  disabled={savingCashback}
+                  onClick={onSaveCashback}
+                  className="mr-auto px-4 py-2 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white rounded-xl text-xs font-black transition-all shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {savingCashback ? 'جاري الحفظ...' : 'حفظ الكاش باك فوراً 💾'}
+                </button>
+              </div>
+
+              {/* Simulation Box */}
+              <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 text-xs text-amber-950 flex items-center gap-2">
+                <span className="text-lg">💡</span>
+                <span>
+                  <strong>مثال توضيحي:</strong> إذا طلب العميل وجبة بمبلغ{' '}
+                  <strong>100 ج.م</strong>، سيكسب{' '}
+                  <strong>{Math.round(100 * (cashbackPercentage / 100))} ج.م</strong> نقاط كاش
+                  باك تضاف لمحفظته فور اكتمال الطلب.
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Manager Account & Security */}
+        <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-purple-600" />
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  أمان وحساب مدير المطعم (الإدارة)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  هذا الحساب مخصص فقط لإدارة المتجر ومنفصل عن حساب كاشير استقبال الطلبات
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenChangePassword}
+              className="px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-black transition-colors cursor-pointer"
+            >
+              تغيير كلمة المرور 🔑
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingProfile}
+          className="w-full py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-2xl text-xs font-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+        >
+          {savingProfile ? (
+            <>
+              <RotateCw className="w-4 h-4 animate-spin" />
+              <span>جاري حفظ الإعدادات...</span>
+            </>
+          ) : (
+            <>
+              <ShieldCheck className="w-4 h-4" />
+              <span>حفظ إعدادات وتعديلات المطعم</span>
+            </>
+          )}
+        </button>
+      </form>
+    );
+  }
+
+  if (activeTab === 'FINANCE') {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center justify-between bg-white p-4 rounded-3xl border border-slate-200">
+          <div className="flex items-center gap-2">
+            <div className="p-2 bg-emerald-100 text-emerald-700 rounded-2xl">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-slate-900">تقرير المبيعات وأرباح المطعم</h3>
+              <p className="text-[11px] text-slate-500">
+                إحصائيات مالية دقيقة خاصة بمطعمك فقط
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onRefreshStats}
+            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors cursor-pointer"
+          >
+            <RotateCw className={`w-4 h-4 ${loadingStats ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        {/* Quick Financial Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-2xs space-y-1">
+            <span className="text-[10px] font-bold text-slate-400 block">مبيعات اليوم</span>
+            <div className="text-lg sm:text-2xl font-black font-mono text-emerald-600">
+              {stats?.todayRevenue ?? 0} <span className="text-xs font-normal">ج.م</span>
+            </div>
+            <span className="text-[10px] text-slate-500 block">
+              {stats?.todayCompletedCount ?? 0} طلب مكتمل اليوم
+            </span>
+          </div>
+
+          <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-2xs space-y-1">
+            <span className="text-[10px] font-bold text-slate-400 block">مبيعات هذا الشهر</span>
+            <div className="text-lg sm:text-2xl font-black font-mono text-purple-700">
+              {stats?.monthRevenue ?? 0} <span className="text-xs font-normal">ج.م</span>
+            </div>
+            <span className="text-[10px] text-slate-500 block">إجمالي مبيعات الشهر</span>
+          </div>
+
+          <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-2xs space-y-1">
+            <span className="text-[10px] font-bold text-slate-400 block">
+              إجمالي المبيعات الكلية
+            </span>
+            <div className="text-lg sm:text-2xl font-black font-mono text-slate-900">
+              {stats?.totalRevenue ?? 0} <span className="text-xs font-normal">ج.م</span>
+            </div>
+            <span className="text-[10px] text-slate-500 block">
+              {stats?.completedOrdersCount ?? 0} طلب إجمالي
+            </span>
+          </div>
+
+          <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-2xs space-y-1">
+            <span className="text-[10px] font-bold text-slate-400 block">متوسط قيمة الطلب</span>
+            <div className="text-lg sm:text-2xl font-black font-mono text-indigo-600">
+              {stats?.averageOrderValue ?? 0} <span className="text-xs font-normal">ج.م</span>
+            </div>
+            <span className="text-[10px] text-slate-500 block">لكل طلب مكتمل</span>
+          </div>
+        </div>
+
+        {/* Payment Method Breakdown */}
+        {stats?.paymentBreakdown && stats.paymentBreakdown.length > 0 && (
+          <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 space-y-3">
+            <h4 className="text-xs font-black text-slate-900">
+              توزيع المبيعات حسب طريقة الدفع
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {stats.paymentBreakdown.map((pb: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between"
+                >
+                  <div>
+                    <span className="text-xs font-bold text-slate-700 block">
+                      {pb.method === 'VODAFONE_CASH'
+                        ? 'فودافون كاش 📱'
+                        : pb.method === 'INSTAPAY'
+                          ? 'انستاباي 💳'
+                          : 'كاش عند الاستلام 💵'}
+                    </span>
+                    <span className="text-[11px] text-slate-400">{pb.count} طلب</span>
+                  </div>
+                  <div className="text-sm font-black font-mono text-slate-900">
+                    {pb.total} ج.م
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return null;
+};

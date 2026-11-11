@@ -45,6 +45,8 @@ export interface AuthenticatedUserPayload {
   userId: string;
   role: "CUSTOMER" | "SUPERADMIN";
   phone: string;
+  branchId?: string | null;
+  scopeKey?: string;
   iat?: number;
   exp?: number;
 }
@@ -92,7 +94,7 @@ export async function revokeTokensForPrincipal(principalKey: string): Promise<vo
   }
 }
 
-async function isTokenRevoked(principalKey: string, iatSeconds?: number): Promise<boolean> {
+export async function isTokenRevoked(principalKey: string, iatSeconds?: number): Promise<boolean> {
   if (!iatSeconds) return false;
   const now = Date.now();
   let entry = revocationCache.get(principalKey);
@@ -118,6 +120,10 @@ async function isTokenRevoked(principalKey: string, iatSeconds?: number): Promis
 
 export function generateToken(payload: object, expiresIn: string = "14d"): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn } as any);
+}
+
+export function verifyToken(token: string): any {
+  return jwt.verify(token, JWT_SECRET);
 }
 
 export type VerifiedPrincipal =
@@ -146,7 +152,7 @@ export async function verifyTokenAndResolvePrincipal(
   if (decoded.userId) {
     const user = await prisma.user.findUnique({
       where: { id: String(decoded.userId) },
-      select: { id: true, role: true, phone: true, isBlocked: true },
+      select: { id: true, role: true, phone: true, isBlocked: true, branchId: true, scopeKey: true },
     });
     if (!user) {
       return { principal: null, errorStatus: 401, errorMessage: "الحساب غير موجود، يرجى تسجيل الدخول مجدداً" };
@@ -164,6 +170,8 @@ export async function verifyTokenAndResolvePrincipal(
           userId: user.id,
           role: (user.role === "SUPERADMIN" ? "SUPERADMIN" : "CUSTOMER") as "CUSTOMER" | "SUPERADMIN",
           phone: user.phone,
+          branchId: user.branchId || null,
+          scopeKey: user.scopeKey || "GLOBAL",
           iat: decoded.iat,
           exp: decoded.exp,
         },

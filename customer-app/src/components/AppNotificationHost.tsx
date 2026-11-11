@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -63,6 +63,7 @@ export function showInAppNotification(message: string, customTitle?: string) {
 
 export const AppNotificationHost: React.FC = () => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const recentToastsRef = useRef<Map<string, number>>(new Map());
 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -72,14 +73,40 @@ export const AppNotificationHost: React.FC = () => {
     (message: string, customTitle?: string) => {
       if (!message) return;
       const cleanMessage = String(message).trim();
-      const { title, type } = detectToastStyle(cleanMessage, customTitle);
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      if (!cleanMessage) return;
 
-      setToasts((prev) => [{ id, title, message: cleanMessage, type }, ...prev.slice(0, 2)]);
+      const now = Date.now();
+      const dedupKey = `${customTitle || ''}::${cleanMessage}`;
+      const lastSeen = recentToastsRef.current.get(dedupKey);
+
+      // منع تكرار نفس الإشعار نهائياً إذا تم استدعاؤه خلال آخر 3 ثوانٍ (Debounce / De-duplicate)
+      if (lastSeen && now - lastSeen < 3000) {
+        return;
+      }
+      recentToastsRef.current.set(dedupKey, now);
+
+      // تنظيف الخريطة دورياً حتى لا تتضخم الذاكرة
+      if (recentToastsRef.current.size > 50) {
+        for (const [k, ts] of recentToastsRef.current.entries()) {
+          if (now - ts > 10000) recentToastsRef.current.delete(k);
+        }
+      }
+
+      const { title, type } = detectToastStyle(cleanMessage, customTitle);
+      const id = `${now}-${Math.random().toString(36).slice(2, 7)}`;
+
+      setToasts((prev) => {
+        // التحقق من عدم وجود نفس نص الإشعار معروضاً حالياً على الشاشة
+        if (prev.some((t) => t.message === cleanMessage)) {
+          return prev;
+        }
+        // الحد الأقصى للإشعارات الظاهرة معاً هو إشعارين فقط حتى لا تغطي الشاشة
+        return [{ id, title, message: cleanMessage, type }, ...prev.slice(0, 1)];
+      });
 
       setTimeout(() => {
         removeToast(id);
-      }, 4500);
+      }, 4200);
     },
     [removeToast]
   );

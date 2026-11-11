@@ -21,7 +21,7 @@ import {
   AlertTriangle,
   ArrowRight
 } from 'lucide-react';
-import { api, API_BASE_URL } from '../services/api';
+import { api, API_BASE_URL, getCustomerTokenForScope, updateCustomerUserForScope } from '../services/api';
 import { notifyOrderStatusPush, sendWebNotification, playProposalChime } from '../services/notifications';
 import { LiveOrderMap } from './LiveOrderMap';
 import { SpinTheWheelModal } from './SpinTheWheelModal';
@@ -334,7 +334,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     if (!order?.id) return;
 
     const socketHost = API_BASE_URL.replace('/api', '');
-    const customerToken = localStorage.getItem('customer_token') || '';
+    const customerToken = getCustomerTokenForScope(order?.branchId || order?.branch?.id) || '';
     const socket: Socket = io(socketHost, {
       auth: customerToken ? { token: customerToken } : undefined,
     });
@@ -464,7 +464,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
       setCancelling(true);
       const res = await api.cancelOrder(order.id);
       if (res.user) {
-        localStorage.setItem('customer_user', JSON.stringify(res.user));
+        updateCustomerUserForScope(res.user, order?.branchId || order?.branch?.id);
       }
       if (res.order) {
         setOrder(res.order);
