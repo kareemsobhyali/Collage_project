@@ -67,6 +67,7 @@ interface BranchPortalModalsProps {
   savingItem: boolean;
   onSaveItemSubmit: (e: React.FormEvent) => void;
   // 3.5 Add / Edit Category Modal
+  storeDisplayMode?: string;
   showAddCategoryModal: boolean;
   setShowAddCategoryModal: (val: boolean) => void;
   editingCategory: any;
@@ -176,6 +177,7 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
   setItemOriginalPrice,
   savingItem,
   onSaveItemSubmit,
+  storeDisplayMode,
   showAddCategoryModal,
   setShowAddCategoryModal,
   editingCategory,
@@ -739,60 +741,62 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
                 })()}
               </div>
 
-              {/* Category Card Image */}
-              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {newCategoryImageUrl ? (
-                      <img
-                        src={getFullImageUrl(newCategoryImageUrl)}
-                        alt="صورة القسم"
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
-                        <ImageIcon className="w-5 h-5" />
+              {/* Category Card Image - shown when SuperMarket display mode is selected */}
+              {storeDisplayMode === 'MARKET' && (
+                <div className="p-3 bg-cyan-50/60 rounded-2xl border border-cyan-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {newCategoryImageUrl ? (
+                        <img
+                          src={getFullImageUrl(newCategoryImageUrl)}
+                          alt="صورة القسم"
+                          className="w-12 h-12 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                          <ImageIcon className="w-5 h-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <span className="font-black text-slate-800 block">صورة كارت القسم (سوبر ماركت)</span>
+                        <span className="text-[10px] text-slate-500 block">
+                          تظهر على الكارت في واجهة السوبر ماركت (اختياري)
+                        </span>
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <span className="font-black text-slate-800 block">صورة كارت القسم (للسوبر ماركت)</span>
-                      <span className="text-[10px] text-slate-500 block">
-                        تظهر على الكارت في واجهة السوبر ماركت (اختياري)
-                      </span>
                     </div>
+                    <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-black shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingCategoryImage ? 'جاري الرفع...' : 'رفع صورة'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingCategoryImage}
+                        onChange={onUploadCategoryImage}
+                        className="hidden"
+                      />
+                    </label>
                   </div>
-                  <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-black shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{uploadingCategoryImage ? 'جاري الرفع...' : 'رفع صورة'}</span>
+                  <div className="flex items-center gap-2">
                     <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingCategoryImage}
-                      onChange={onUploadCategoryImage}
-                      className="hidden"
+                      type="text"
+                      placeholder="أو ضع رابط الصورة مباشرة https://..."
+                      value={newCategoryImageUrl}
+                      onChange={(e: any) => setNewCategoryImageUrl(e.target.value)}
+                      className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-[11px] font-mono text-slate-800"
+                      dir="ltr"
                     />
-                  </label>
+                    {newCategoryImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewCategoryImageUrl('')}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        مسح
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="أو ضع رابط الصورة مباشرة https://..."
-                    value={newCategoryImageUrl}
-                    onChange={(e: any) => setNewCategoryImageUrl(e.target.value)}
-                    className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-[11px] font-mono text-slate-800"
-                    dir="ltr"
-                  />
-                  {newCategoryImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setNewCategoryImageUrl('')}
-                      className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold cursor-pointer"
-                    >
-                      مسح
-                    </button>
-                  )}
-                </div>
-              </div>
+              )}
 
               <label className="flex items-center justify-between p-3 bg-amber-50/70 rounded-2xl border border-amber-200 cursor-pointer">
                 <div>

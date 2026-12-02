@@ -22,7 +22,8 @@ import {
   XCircle,
   Sliders,
   CheckSquare,
-  Square
+  Square,
+  Upload,
 } from 'lucide-react';
 import { api, getFullImageUrl, getPublicWebUrl } from '../services/api';
 import { toast } from '../utils/toast';
@@ -52,6 +53,7 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
   const [categoryIsDeals, setCategoryIsDeals] = useState(false);
   const [categoryParentId, setCategoryParentId] = useState('');
   const [categoryImageUrl, setCategoryImageUrl] = useState('');
+  const [uploadingCategoryImage, setUploadingCategoryImage] = useState(false);
   
   // Item Form Modal
   const [showItemModal, setShowItemModal] = useState(false);
@@ -314,6 +316,26 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
       toast.error(err.message || 'فشل رفع الصورة');
     } finally {
       setUploadingImage(false);
+    }
+  };
+
+  // رفع صورة كارت القسم في وضع السوبر ماركت
+  const handleCategoryImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setUploadingCategoryImage(true);
+      const res = await api.uploadImage(file);
+      if (res?.url) {
+        setCategoryImageUrl(res.url);
+        toast.success('تم رفع صورة القسم بنجاح');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'فشل رفع صورة القسم');
+    } finally {
+      setUploadingCategoryImage(false);
+      e.target.value = '';
     }
   };
 
@@ -1157,17 +1179,63 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
                 </select>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">رابط صورة كارت القسم (اختياري)</label>
-                <input
-                  type="text"
-                  placeholder="https://... أو /uploads/..."
-                  value={categoryImageUrl}
-                  onChange={e => setCategoryImageUrl(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all"
-                  dir="ltr"
-                />
-              </div>
+              {branch?.storeDisplayMode === 'MARKET' && (
+                <div className="p-3 bg-cyan-50/60 border border-cyan-200 rounded-2xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {categoryImageUrl ? (
+                        <img
+                          src={getFullImageUrl(categoryImageUrl)}
+                          alt="صورة القسم"
+                          className="w-11 h-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                          <ImageIcon className="w-5 h-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <span className="text-xs font-black text-slate-800 block">
+                          صورة كارت القسم (وضع السوبر ماركت)
+                        </span>
+                        <span className="text-[10px] text-slate-500 block">
+                          تظهر كصورة الكارت أمام العملاء (اختياري)
+                        </span>
+                      </div>
+                    </div>
+                    <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-black shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingCategoryImage ? 'جاري الرفع...' : 'رفع صورة'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingCategoryImage}
+                        onChange={handleCategoryImageFileChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="أو ضع رابط الصورة مباشرة https://..."
+                      value={categoryImageUrl}
+                      onChange={e => setCategoryImageUrl(e.target.value)}
+                      className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-[11px] font-mono focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                      dir="ltr"
+                    />
+                    {categoryImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setCategoryImageUrl('')}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold"
+                      >
+                        مسح
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <label className="p-3 rounded-xl border border-amber-200 bg-amber-50/50 cursor-pointer flex items-center justify-between transition-all hover:bg-amber-50/90 select-none">
                 <div className="flex items-center gap-2.5">

@@ -839,6 +839,26 @@ export const api = {
     return data;
   },
 
+  async updateAdminBranchCategory(
+    branchId: string,
+    categoryId: string,
+    payload: {
+      name?: string;
+      parentId?: string | null;
+      imageUrl?: string | null;
+      isDealsCategory?: boolean;
+    }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/admin/branches/${branchId}/categories/${categoryId}`, {
+      method: 'PUT',
+      headers: getAdminHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تحديث بيانات القسم');
+    return data;
+  },
+
   async getAdminReviews(params?: { branchId?: string; rating?: string; hasText?: boolean }) {
     const query = new URLSearchParams();
     if (params?.branchId) query.set('branchId', params.branchId);

@@ -8,6 +8,7 @@ import {
   FolderTree,
   FolderPlus,
   Image as ImageIcon,
+  Upload,
 } from 'lucide-react';
 import { api, getFullImageUrl } from '../../services/api';
 
@@ -20,6 +21,8 @@ interface BranchMenuAndModifiersTabProps {
   onOpenAddCategory: (defaultParentId?: string) => void;
   onOpenEditCategory: (cat: any) => void;
   onDeleteCategory: (cat: any) => void;
+  quickUploadingCategoryId?: string | null;
+  onQuickUploadCategoryImage?: (cat: any, e: React.ChangeEvent<HTMLInputElement>) => void;
   onOpenAddItem: () => void;
   onToggleItemStock: (itemId: string, currentAvail: boolean) => void;
   onOpenEditItem: (item: any) => void;
@@ -38,6 +41,8 @@ export const BranchMenuAndModifiersTab: React.FC<BranchMenuAndModifiersTabProps>
   onOpenAddCategory,
   onOpenEditCategory,
   onDeleteCategory,
+  quickUploadingCategoryId,
+  onQuickUploadCategoryImage,
   onOpenAddItem,
   onToggleItemStock,
   onOpenEditItem,
@@ -173,6 +178,30 @@ export const BranchMenuAndModifiersTab: React.FC<BranchMenuAndModifiersTabProps>
                       </button>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        {storeDisplayMode === 'MARKET' && onQuickUploadCategoryImage && (
+                          <label
+                            className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                            title="رفع أو تغيير صورة كارت القسم"
+                          >
+                            <Upload className="w-3 h-3" />
+                            <span>
+                              {quickUploadingCategoryId === mainCat.id
+                                ? 'جاري الرفع...'
+                                : mainCat.imageUrl
+                                  ? 'تغيير صورة'
+                                  : 'رفع صورة'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={quickUploadingCategoryId === mainCat.id}
+                              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                onQuickUploadCategoryImage(mainCat, e)
+                              }
+                              className="hidden"
+                            />
+                          </label>
+                        )}
                         <button
                           type="button"
                           onClick={() => onOpenAddCategory(mainCat.id)}

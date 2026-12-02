@@ -166,6 +166,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [newCategoryParentId, setNewCategoryParentId] = useState('');
   const [newCategoryImageUrl, setNewCategoryImageUrl] = useState('');
   const [uploadingCategoryImage, setUploadingCategoryImage] = useState(false);
+  const [quickUploadingCategoryId, setQuickUploadingCategoryId] = useState<string | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
   const [editingCategory, setEditingCategory] = useState<any | null>(null);
 
@@ -982,6 +983,32 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
     }
   };
 
+  const handleQuickUploadCategoryImage = async (
+    cat: any,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setQuickUploadingCategoryId(cat.id);
+      const res = await api.uploadImage(file);
+      if (!res?.url) throw new Error('فشل رفع صورة القسم');
+      await api.updateBranchCategory(
+        cat.id,
+        cat.name,
+        cat.displayOrder ?? 0,
+        Boolean(cat.isDealsCategory),
+        { imageUrl: res.url }
+      );
+      await loadBranchData();
+    } catch (err: any) {
+      alert(err?.message || 'فشل رفع صورة القسم');
+    } finally {
+      setQuickUploadingCategoryId(null);
+      e.target.value = '';
+    }
+  };
+
   // Save Branch Profile & Payment Settings
   const handleSaveBranchSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1343,6 +1370,8 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             onOpenAddCategory={handleOpenAddCategory}
             onOpenEditCategory={handleOpenEditCategory}
             onDeleteCategory={handleDeleteCategory}
+            quickUploadingCategoryId={quickUploadingCategoryId}
+            onQuickUploadCategoryImage={handleQuickUploadCategoryImage}
             onOpenAddItem={() => {
               setEditingItem(null);
               setItemName('');
@@ -1544,6 +1573,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         setItemOriginalPrice={setItemOriginalPrice}
         savingItem={savingItem}
         onSaveItemSubmit={handleSaveItemSubmit}
+        storeDisplayMode={editStoreDisplayMode}
         showAddCategoryModal={showAddCategoryModal}
         setShowAddCategoryModal={setShowAddCategoryModal}
         editingCategory={editingCategory}

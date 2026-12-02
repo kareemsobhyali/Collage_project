@@ -13,6 +13,8 @@ import {
   Image as ImageIcon,
   Loader2,
   CheckCircle2,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { api, getFullImageUrl } from '../services/api';
 
@@ -32,7 +34,10 @@ export const AdminMenuReorderModal: React.FC<AdminMenuReorderModalProps> = ({
   onSuccess,
 }) => {
   const [targetBranchId, setTargetBranchId] = useState<string>('');
+  const [loadedBranch, setLoadedBranch] = useState<any | null>(null);
   const [loadingMenu, setLoadingMenu] = useState(false);
+  const [uploadingCatId, setUploadingCatId] = useState<string | null>(null);
+  const [updatingCatId, setUpdatingCatId] = useState<string | null>(null);
   const [originalCategories, setOriginalCategories] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<'CATEGORIES' | 'ITEMS'>('CATEGORIES');
   const [orderedCategories, setOrderedCategories] = useState<any[]>([]);
@@ -67,6 +72,7 @@ export const AdminMenuReorderModal: React.FC<AdminMenuReorderModalProps> = ({
         setSavedNotice(false);
         const res = await api.getAdminBranchMenu(bId);
         const cats = Array.isArray(res?.categories) ? res.categories : [];
+        setLoadedBranch(res?.branch || null);
         setOriginalCategories(cats);
         applyCategoriesToDraft(cats);
       } catch (err: any) {
@@ -116,6 +122,70 @@ export const AdminMenuReorderModal: React.FC<AdminMenuReorderModalProps> = ({
       if (nextList !== list) setHasChanges(true);
       return { ...prev, [catId]: nextList };
     });
+  };
+
+  const activeBranchObj =
+    loadedBranch?.id === targetBranchId
+      ? loadedBranch
+      : branches.find((b) => b.id === targetBranchId) || branch;
+  const isMarketMode = activeBranchObj?.storeDisplayMode === 'MARKET';
+
+  const handleUploadCategoryImage = async (
+    catId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !targetBranchId) return;
+    try {
+      setUploadingCatId(catId);
+      const uploadRes = await api.uploadImage(file);
+      if (!uploadRes?.url) throw new Error('فشل الحصول على رابط الصورة');
+      await api.updateAdminBranchCategory(targetBranchId, catId, {
+        imageUrl: uploadRes.url,
+      });
+      setOrderedCategories((prev) =>
+        prev.map((c) => (c.id === catId ? { ...c, imageUrl: uploadRes.url } : c))
+      );
+      onSuccess?.();
+    } catch (err: any) {
+      alert(err?.message || 'فشل رفع صورة القسم');
+    } finally {
+      setUploadingCatId(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveCategoryImage = async (catId: string) => {
+    if (!targetBranchId) return;
+    try {
+      setUpdatingCatId(catId);
+      await api.updateAdminBranchCategory(targetBranchId, catId, { imageUrl: null });
+      setOrderedCategories((prev) =>
+        prev.map((c) => (c.id === catId ? { ...c, imageUrl: null } : c))
+      );
+      onSuccess?.();
+    } catch (err: any) {
+      alert(err?.message || 'فشل إزالة صورة القسم');
+    } finally {
+      setUpdatingCatId(null);
+    }
+  };
+
+  const handleChangeCategoryParent = async (catId: string, parentId: string) => {
+    if (!targetBranchId) return;
+    try {
+      setUpdatingCatId(catId);
+      const nextParent = parentId ? parentId : null;
+      await api.updateAdminBranchCategory(targetBranchId, catId, { parentId: nextParent });
+      setOrderedCategories((prev) =>
+        prev.map((c) => (c.id === catId ? { ...c, parentId: nextParent } : c))
+      );
+      onSuccess?.();
+    } catch (err: any) {
+      alert(err?.message || 'فشل تحديث تصنيف القسم');
+    } finally {
+      setUpdatingCatId(null);
+    }
   };
 
   const handleSave = async () => {
@@ -288,110 +358,210 @@ export const AdminMenuReorderModal: React.FC<AdminMenuReorderModalProps> = ({
                 لا توجد أقسام مضافة حالياً في منيو هذا المطعم.
               </div>
             ) : (
-              orderedCategories.map((cat, idx) => {
-                const itemCount = (itemsByCategory[cat.id] || []).length;
-                const isDragOver = dragOverIndex === idx && draggedIndex !== idx;
-                return (
-                  <div
-                    key={cat.id}
-                    draggable
-                    onDragStart={() => setDraggedIndex(idx)}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dragOverIndex !== idx) setDragOverIndex(idx);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (draggedIndex !== null && draggedIndex !== idx) {
-                        handleMoveCategory(draggedIndex, idx);
-                      }
-                      setDraggedIndex(null);
-                      setDragOverIndex(null);
-                    }}
-                    onDragEnd={() => {
-                      setDraggedIndex(null);
-                      setDragOverIndex(null);
-                    }}
-                    className={`bg-white rounded-2xl p-3 border transition-all flex items-center justify-between gap-2.5 select-none ${
-                      isDragOver
-                        ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50/30'
-                        : 'border-slate-200 shadow-sm hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing shrink-0">
-                        <GripVertical className="w-4 h-4" />
-                      </div>
-
-                      <input
-                        type="number"
-                        min={1}
-                        max={orderedCategories.length}
-                        value={idx + 1}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          if (!isNaN(val)) {
-                            handleMoveCategory(idx, val - 1);
-                          }
-                        }}
-                        className="w-11 h-8 rounded-lg border border-slate-200 bg-slate-50 text-center font-mono text-xs font-black text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 shrink-0"
-                        title="رقم ترتيب ظهور القسم"
-                      />
-
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs sm:text-sm font-black text-slate-900 truncate">
-                          {cat.name}
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-bold">
-                          {itemCount} صنف داخل القسم
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategoryId(cat.id);
-                          setActiveTab('ITEMS');
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-colors hidden sm:inline-flex items-center gap-1"
-                      >
-                        <UtensilsCrossed className="w-3 h-3" />
-                        <span>أصنافه</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveCategory(idx, 0)}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-                        title="نقل إلى أول القائمة (#1)"
-                      >
-                        <ArrowUpToLine className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveCategory(idx, idx - 1)}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-                        title="تقديم للأعلى"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === orderedCategories.length - 1}
-                        onClick={() => handleMoveCategory(idx, idx + 1)}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-                        title="تأخير للأسفل"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+              <>
+                {isMarketMode && (
+                  <div className="mb-2.5 p-3 rounded-2xl bg-cyan-50 border border-cyan-200 text-cyan-950 text-xs font-bold flex items-center gap-2">
+                    <span>🛒</span>
+                    <span>
+                      وضع السوبر ماركت مفعّل — يمكنك رفع صورة لكل قسم وتحديد الأقسام الفرعية مباشرة هنا.
+                    </span>
                   </div>
-                );
-              })
+                )}
+                {orderedCategories.map((cat, idx) => {
+                  const itemCount = (itemsByCategory[cat.id] || []).length;
+                  const isDragOver = dragOverIndex === idx && draggedIndex !== idx;
+                  const hasChildren = orderedCategories.some((c) => c.parentId === cat.id);
+                  const eligibleParents = orderedCategories.filter(
+                    (c) => !c.parentId && c.id !== cat.id
+                  );
+                  const isBusyCat = uploadingCatId === cat.id || updatingCatId === cat.id;
+
+                  return (
+                    <div
+                      key={cat.id}
+                      draggable
+                      onDragStart={() => setDraggedIndex(idx)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverIndex !== idx) setDragOverIndex(idx);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggedIndex !== null && draggedIndex !== idx) {
+                          handleMoveCategory(draggedIndex, idx);
+                        }
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                      }}
+                      className={`bg-white rounded-2xl p-3 border transition-all flex flex-col gap-2.5 select-none ${
+                        isDragOver
+                          ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50/30'
+                          : 'border-slate-200 shadow-sm hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing shrink-0">
+                            <GripVertical className="w-4 h-4" />
+                          </div>
+
+                          <input
+                            type="number"
+                            min={1}
+                            max={orderedCategories.length}
+                            value={idx + 1}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10);
+                              if (!isNaN(val)) {
+                                handleMoveCategory(idx, val - 1);
+                              }
+                            }}
+                            className="w-11 h-8 rounded-lg border border-slate-200 bg-slate-50 text-center font-mono text-xs font-black text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 shrink-0"
+                            title="رقم ترتيب ظهور القسم"
+                          />
+
+                          {isMarketMode && (
+                            cat.imageUrl ? (
+                              <img
+                                src={getFullImageUrl(cat.imageUrl)}
+                                alt={cat.name}
+                                className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-50"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                                <ImageIcon className="w-4 h-4" />
+                              </div>
+                            )
+                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                              {cat.name}
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-bold">
+                              {itemCount} صنف داخل القسم
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCategoryId(cat.id);
+                              setActiveTab('ITEMS');
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-colors hidden sm:inline-flex items-center gap-1"
+                          >
+                            <UtensilsCrossed className="w-3 h-3" />
+                            <span>أصنافه</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveCategory(idx, 0)}
+                            className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                            title="نقل إلى أول القائمة (#1)"
+                          >
+                            <ArrowUpToLine className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveCategory(idx, idx - 1)}
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                            title="تقديم للأعلى"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === orderedCategories.length - 1}
+                            onClick={() => handleMoveCategory(idx, idx + 1)}
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                            title="تأخير للأسفل"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isMarketMode && (
+                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5">
+                            <label
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border font-bold cursor-pointer transition-colors ${
+                                isBusyCat
+                                  ? 'bg-slate-100 text-slate-400 border-slate-200'
+                                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                              }`}
+                            >
+                              {uploadingCatId === cat.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {uploadingCatId === cat.id
+                                  ? 'جاري الرفع...'
+                                  : cat.imageUrl
+                                    ? 'تغيير صورة القسم'
+                                    : 'رفع صورة للقسم'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={isBusyCat}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                  handleUploadCategoryImage(cat.id, e)
+                                }
+                                className="hidden"
+                              />
+                            </label>
+
+                            {cat.imageUrl && (
+                              <button
+                                type="button"
+                                disabled={isBusyCat}
+                                onClick={() => handleRemoveCategoryImage(cat.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-bold cursor-pointer disabled:opacity-50"
+                                title="إزالة صورة القسم"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>حذف الصورة</span>
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-slate-500 font-bold">التصنيف:</span>
+                            <select
+                              value={cat.parentId || ''}
+                              disabled={hasChildren || isBusyCat}
+                              onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                                handleChangeCategoryParent(cat.id, e.target.value)
+                              }
+                              className="px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-bold disabled:opacity-60"
+                            >
+                              <option value="">قسم رئيسي</option>
+                              {eligibleParents.map((pCat) => (
+                                <option key={pCat.id} value={pCat.id}>
+                                  فرعي داخل: {pCat.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
             )
           ) : currentItems.length === 0 ? (
             <div className="text-center py-12 text-slate-400 text-xs font-bold">

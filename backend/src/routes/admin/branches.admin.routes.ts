@@ -9,7 +9,10 @@ import {
 } from "../../sockets/socketManager.js";
 import { importBulkMenu } from "../../services/menuImport.service.js";
 import { parseBranchVerificationSetting } from "../../services/settings.service.js";
-import { normalizeStoreDisplayMode } from "../../services/menuHierarchy.helpers.js";
+import {
+  normalizeStoreDisplayMode,
+  validateCategoryParentAssignment,
+} from "../../services/menuHierarchy.helpers.js";
 
 const router = Router();
 
@@ -807,6 +810,55 @@ router.put("/branches/:id/menu/reorder", async (req: AuthRequest, res: Response)
   } catch (error) {
     console.error("Admin reorder branch menu error:", error);
     res.status(500).json({ error: "فشل حفظ ترتيب المنيو" });
+  }
+});
+
+// تعديل قسم منيو محدد لفرع معين (الاسم، صورة الكارت، القسم الرئيسي، أو حالة العروض) من لوحة الإدارة
+router.put("/branches/:id/categories/:categoryId", async (req: AuthRequest, res: Response) => {
+  try {
+    const branchId = req.params.id as string;
+    const categoryId = req.params.categoryId as string;
+    const { name, parentId, imageUrl, isDealsCategory } = req.body;
+
+    const existing = await prisma.menuCategory.findFirst({
+      where: { id: categoryId, branchId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: "القسم غير موجود أو لا يتبع هذا المتجر" });
+      return;
+    }
+
+    let normalizedParentId: string | null | undefined = undefined;
+    if (parentId !== undefined) {
+      const branchCategories = await prisma.menuCategory.findMany({
+        where: { branchId },
+        select: { id: true, parentId: true },
+      });
+      const check = validateCategoryParentAssignment(categoryId, parentId, branchCategories);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error || "القسم الرئيسي غير صالح" });
+        return;
+      }
+      normalizedParentId = check.normalizedParentId;
+    }
+
+    const trimmedName = typeof name === "string" && name.trim() ? name.trim() : undefined;
+    const updated = await prisma.menuCategory.update({
+      where: { id: categoryId },
+      data: {
+        ...(trimmedName !== undefined ? { name: trimmedName } : {}),
+        ...(normalizedParentId !== undefined ? { parentId: normalizedParentId } : {}),
+        ...(imageUrl !== undefined ? { imageUrl: imageUrl ? String(imageUrl).trim() : null } : {}),
+        ...(isDealsCategory !== undefined ? { isDealsCategory: Boolean(isDealsCategory) } : {}),
+      },
+    });
+
+    notifyBranchMenuChanged(branchId);
+
+    res.json({ success: true, category: updated });
+  } catch (error) {
+    console.error("Admin update branch category error:", error);
+    res.status(500).json({ error: "فشل تحديث بيانات القسم" });
   }
 });
 
