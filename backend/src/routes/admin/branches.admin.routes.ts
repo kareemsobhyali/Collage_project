@@ -8,6 +8,7 @@ import {
   notifyBranchMenuChanged
 } from "../../sockets/socketManager.js";
 import { importBulkMenu } from "../../services/menuImport.service.js";
+import { parseBranchVerificationSetting } from "../../services/settings.service.js";
 
 const router = Router();
 
@@ -141,6 +142,9 @@ router.get("/branches", async (_req: AuthRequest, res: Response) => {
         users: {
           select: { id: true, username: true, role: true, createdAt: true },
         },
+        whatsAppAccounts: {
+          select: { id: true, name: true, phoneNumber: true, sendOtp: true, sendCustomerOrders: true, isActive: true },
+        },
         _count: {
           select: { orders: true, items: true },
         },
@@ -178,6 +182,7 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       managerUsername,
       managerPassword,
       settingsPassword,
+      requireCustomerVerification,
     } = req.body;
 
     if (!name) {
@@ -243,6 +248,10 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
         allowDelivery: allowDelivery !== undefined ? Boolean(allowDelivery) : true,
         allowPickup: allowPickup !== undefined ? Boolean(allowPickup) : true,
         settingsPassword: settingsPassword ? String(settingsPassword).trim() : null,
+        requireCustomerVerification:
+          requireCustomerVerification !== undefined
+            ? parseBranchVerificationSetting(requireCustomerVerification)
+            : null,
         isActive: true,
         paymentConfig: {
           create: {
@@ -360,6 +369,7 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
       posPassword,
       managerUsername,
       managerPassword,
+      requireCustomerVerification,
     } = req.body;
 
     const cleanPosUsername = posUsername?.trim();
@@ -433,6 +443,10 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
         settingsPassword: settingsPassword !== undefined ? (settingsPassword ? String(settingsPassword).trim() : null) : undefined,
         cashbackEnabled: cashbackEnabled !== undefined ? Boolean(cashbackEnabled) : undefined,
         cashbackPercentage: cashbackPercentage !== undefined ? Math.max(0, Math.min(100, parseFloat(cashbackPercentage) || 0)) : undefined,
+        requireCustomerVerification:
+          requireCustomerVerification !== undefined
+            ? parseBranchVerificationSetting(requireCustomerVerification)
+            : undefined,
       },
       include: {
         deliveryZones: true,

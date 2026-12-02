@@ -91,11 +91,50 @@ export const AdminCommsTabs: React.FC<any> = ({
   sendingCampaign,
   handleCancelPendingMarketing,
   cancellingCampaign,
+  verificationSettings,
+  savingVerificationSettings,
+  verificationSaveSuccess,
+  handleToggleGlobalVerification,
 }) => {
   return (
     <>
       {activeTab === 'WHATSAPP' && (
         <div className="space-y-6">
+          {/* Quick Platform Signup Verification Policy Banner */}
+          <div className="bg-white border-2 border-emerald-200/80 rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <h4 className="text-xs sm:text-sm font-black text-slate-900">
+                  تفعيل رسائل التحقق عند إنشاء حساب جديد على المنصة (بشكل عام)
+                </h4>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                  verificationSettings?.requireVerificationOnSignup
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}>
+                  {verificationSettings?.requireVerificationOnSignup ? 'مفعّل' : 'معطّل'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                يمكن تفعيل/تعطيل رسائل التفعيل للمنصة ككل من هنا، كما يمكن لكل مدير مطعم التحكم بها وربط واتساب مطعمه بشكل مستقل من لوحة <code>/manager</code>.
+              </p>
+              {verificationSaveSuccess && (
+                <p className="text-[11px] font-bold text-emerald-700">{verificationSaveSuccess}</p>
+              )}
+            </div>
+
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 self-end sm:self-center">
+              <input
+                type="checkbox"
+                disabled={savingVerificationSettings}
+                checked={Boolean(verificationSettings?.requireVerificationOnSignup)}
+                onChange={(e: any) => handleToggleGlobalVerification?.(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-12 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600 peer-disabled:opacity-50"></div>
+            </label>
+          </div>
           <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
               <div>

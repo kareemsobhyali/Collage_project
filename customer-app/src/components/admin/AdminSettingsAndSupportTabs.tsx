@@ -28,6 +28,11 @@ import {
 
 export const AdminSettingsAndSupportTabs: React.FC<any> = ({
   activeTab,
+  verificationSettings,
+  loadingVerificationSettings,
+  savingVerificationSettings,
+  verificationSaveSuccess,
+  handleToggleGlobalVerification,
   loyaltySettings,
   setLoyaltySettings,
   handleSaveLoyaltySettings,
@@ -100,10 +105,70 @@ export const AdminSettingsAndSupportTabs: React.FC<any> = ({
                   إعدادات النظام وأمان المنظومة
                 </h3>
                 <p className="text-xs text-slate-600 mt-1">
-                  التحكم في نظام نقاط الولاء والمكافآت، قنوات التواصل، وتأمين حساب الإدارة الرئيسية
+                  التحكم في التحقق بالواتساب للعملاء الجدد، نظام نقاط الولاء، قنوات التواصل، وتأمين حساب الإدارة الرئيسية
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* Customer First-Time Signup Verification Card (Platform-wide) */}
+          <div className="bg-white border-2 border-emerald-200/80 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 border border-emerald-500/20 flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">
+                    تفعيل التحقق بالواتساب عند إنشاء حساب عميل لأول مرة (المنصة بشكل عام)
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    يتحكم في طلب كود/رابط التفعيل عند التسجيل لأول مرة للمنصة العامة ولكافة المتاجر التي تتبع إعداد المنصة
+                  </p>
+                </div>
+              </div>
+
+              <span className={`px-3 py-1 rounded-full text-[11px] font-black border shrink-0 self-start sm:self-auto ${
+                verificationSettings?.requireVerificationOnSignup
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}>
+                {verificationSettings?.requireVerificationOnSignup
+                  ? '🔐 مفعّل على المنصة'
+                  : '⚡ معطّل على المنصة'}
+              </span>
+            </div>
+
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-black text-slate-900 block">
+                  إلزام العميل الجديد بتأكيد رقم الهاتف عبر الواتساب عند التسجيل لأول مرة
+                </span>
+                <span className="text-[11px] text-slate-600 block mt-1 leading-relaxed">
+                  {verificationSettings?.requireVerificationOnSignup
+                    ? 'يُطلب من العميل الجديد إدخال كود الواتساب (أو الضغط على رابط التفعيل) قبل تسجيل الدخول، ويمكن لكل متجر تفعيله أو تعطيله بشكل منفصل من إعداداته أو من لوحة مدير المطعم.'
+                    : 'يتم تفعيل حساب العميل الجديد وتسجيل دخوله فوراً بدون كود واتساب (ما لم يُفعّل المتجر التحقق بشكل مستقل من إعداداته).'}
+                </span>
+              </div>
+
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  disabled={savingVerificationSettings || loadingVerificationSettings}
+                  checked={Boolean(verificationSettings?.requireVerificationOnSignup)}
+                  onChange={(e: any) => handleToggleGlobalVerification(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-12 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600 peer-disabled:opacity-50"></div>
+              </label>
+            </div>
+
+            {verificationSaveSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold rounded-xl flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{verificationSaveSuccess}</span>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">

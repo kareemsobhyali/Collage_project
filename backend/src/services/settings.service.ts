@@ -50,6 +50,98 @@ export async function updateLoyaltySettings(settings: Partial<LoyaltySettings>):
   return updated;
 }
 
+export interface CustomerVerificationSettings {
+  requireVerificationOnSignup: boolean; // تفعيل/إيقاف طلب تأكيد الحساب بالواتساب عند التسجيل لأول مرة على مستوى المنصة
+}
+
+const DEFAULT_CUSTOMER_VERIFICATION_SETTINGS: CustomerVerificationSettings = {
+  requireVerificationOnSignup: true,
+};
+
+/**
+ * تطبيع قيمة التحقق الخاصة بالمتجر:
+ * null = يتبع إعداد المنصة العام | true = مفعّل للمتجر | false = معطّل للمتجر
+ */
+export function parseBranchVerificationSetting(raw: unknown): boolean | null {
+  if (raw === null || raw === undefined || raw === "" || raw === "INHERIT") return null;
+  if (raw === true || raw === "true" || raw === "ENABLED") return true;
+  if (raw === false || raw === "false" || raw === "DISABLED") return false;
+  return null;
+}
+
+export async function getCustomerVerificationSettings(): Promise<CustomerVerificationSettings> {
+  try {
+    const record = await prisma.systemSetting.findUnique({
+      where: { key: "customer_verification_settings" },
+    });
+    if (record?.value) {
+      return { ...DEFAULT_CUSTOMER_VERIFICATION_SETTINGS, ...JSON.parse(record.value) };
+    }
+  } catch (_e) {}
+  return DEFAULT_CUSTOMER_VERIFICATION_SETTINGS;
+}
+
+export async function updateCustomerVerificationSettings(
+  settings: Partial<CustomerVerificationSettings>
+): Promise<CustomerVerificationSettings> {
+  const current = await getCustomerVerificationSettings();
+  const updated: CustomerVerificationSettings = {
+    requireVerificationOnSignup:
+      typeof settings.requireVerificationOnSignup === "boolean"
+        ? settings.requireVerificationOnSignup
+        : current.requireVerificationOnSignup,
+  };
+
+  await prisma.systemSetting.upsert({
+    where: { key: "customer_verification_settings" },
+    update: { value: JSON.stringify(updated) },
+    create: { key: "customer_verification_settings", value: JSON.stringify(updated) },
+  });
+
+  return updated;
+}
+
+/**
+ * حساب ما إذا كان التحقق برقم الهاتف (OTP) مطلوباً فعلياً لنطاق التسجيل الحالي (المنصة العامة أو متجر محدد)
+ */
+export async function resolveEffectiveCustomerVerification(branchId?: string | null): Promise<{
+  effectiveRequired: boolean;
+  globalEnabled: boolean;
+  branchOverride: boolean | null;
+}> {
+  const globalSettings = await getCustomerVerificationSettings();
+  const globalEnabled = Boolean(globalSettings.requireVerificationOnSignup);
+
+  if (!branchId) {
+    return {
+      effectiveRequired: globalEnabled,
+      globalEnabled,
+      branchOverride: null,
+    };
+  }
+
+  try {
+    const branch = await prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { requireCustomerVerification: true },
+    });
+    const branchOverride =
+      branch?.requireCustomerVerification === undefined ? null : branch.requireCustomerVerification;
+    const effectiveRequired = branchOverride !== null ? Boolean(branchOverride) : globalEnabled;
+    return {
+      effectiveRequired,
+      globalEnabled,
+      branchOverride,
+    };
+  } catch {
+    return {
+      effectiveRequired: globalEnabled,
+      globalEnabled,
+      branchOverride: null,
+    };
+  }
+}
+
 /**
  * إيداع نقاط الولاء في محفظة العميل عند اكتمال الطلب والتسليم الفعلي فقط
  */

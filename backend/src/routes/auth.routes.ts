@@ -115,13 +115,7 @@ async function dispatchVerificationOtp(
 
   let isWaOnline = false;
   try {
-    const statuses = await whatsappService.getAllAccountsStatus();
-    isWaOnline = statuses.some(
-      (s: any) =>
-        s.isConnected &&
-        s.isActive &&
-        (s.sendOtp || s.isDefault || (scope?.branchId && s.branchId === scope.branchId))
-    );
+    isWaOnline = whatsappService.hasConnectedOtpSession(scope?.branchId);
   } catch {
     isWaOnline = false;
   }
@@ -178,13 +172,7 @@ async function dispatchPasswordResetOtp(
 
   let isWaOnline = false;
   try {
-    const statuses = await whatsappService.getAllAccountsStatus();
-    isWaOnline = statuses.some(
-      (s: any) =>
-        s.isConnected &&
-        s.isActive &&
-        (s.sendOtp || s.isDefault || (scope?.branchId && s.branchId === scope.branchId))
-    );
+    isWaOnline = whatsappService.hasConnectedOtpSession(scope?.branchId);
   } catch {
     isWaOnline = false;
   }
@@ -247,6 +235,9 @@ router.post("/register", async (req: Request, res: Response) => {
       },
     });
 
+    const { getLoyaltySettings, resolveEffectiveCustomerVerification } = await import("../services/settings.service.js");
+    const verificationPolicy = await resolveEffectiveCustomerVerification(scope.branchId);
+
     if (existing) {
       if (!existing.isVerified) {
         const updatedHashedPassword = await bcrypt.hash(password, 10);
@@ -264,6 +255,37 @@ router.post("/register", async (req: Request, res: Response) => {
           data: { used: true },
         });
         clearOtpFailures(`verify_${cleanPhone}_${scope.scopeKey}`);
+
+        if (!verificationPolicy.effectiveRequired) {
+          const token = generateToken({
+            userId: updatedExisting.id,
+            phone: updatedExisting.phone,
+            role: updatedExisting.role,
+            branchId: updatedExisting.branchId,
+            scopeKey: updatedExisting.scopeKey,
+          });
+          await prisma.user.update({
+            where: { id: updatedExisting.id },
+            data: { isVerified: true },
+          });
+          res.status(200).json({
+            success: true,
+            requireVerification: false,
+            token,
+            user: {
+              id: updatedExisting.id,
+              name: updatedExisting.name,
+              phone: updatedExisting.phone,
+              role: updatedExisting.role,
+              branchId: updatedExisting.branchId,
+              scopeKey: updatedExisting.scopeKey,
+              walletBalance: updatedExisting.walletBalance,
+              loyaltyPoints: updatedExisting.loyaltyPoints,
+            },
+            message: `تم إنشاء حسابك وتفعيله بنجاح! مرحباً بك في ${scope.branchName || "UniFood"} 🎉`,
+          });
+          return;
+        }
 
         // توليد كود التفعيل ورابط التفعيل السريع
         const otpCode = crypto.randomInt(100000, 1000000).toString();
@@ -335,9 +357,9 @@ router.post("/register", async (req: Request, res: Response) => {
       return;
     }
 
-    const { getLoyaltySettings } = await import("../services/settings.service.js");
     const loyaltySettings = await getLoyaltySettings();
     const initialPoints = loyaltySettings.enabled ? loyaltySettings.welcomePoints : 0;
+    const mustVerify = verificationPolicy.effectiveRequired;
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const user = await prisma.user.create({
@@ -348,11 +370,38 @@ router.post("/register", async (req: Request, res: Response) => {
         role: "CUSTOMER",
         branchId: scope.branchId,
         scopeKey: scope.scopeKey,
-        isVerified: false, // يحتاج لتأكيد رقم الهاتف عبر الواتساب
+        isVerified: !mustVerify,
         loyaltyPoints: initialPoints, // حسب إعدادات المنظومة المحددة من الإدارة
         walletBalance: 0,
       },
     });
+
+    if (!mustVerify) {
+      const token = generateToken({
+        userId: user.id,
+        phone: user.phone,
+        role: user.role,
+        branchId: user.branchId,
+        scopeKey: user.scopeKey,
+      });
+      res.status(201).json({
+        success: true,
+        requireVerification: false,
+        token,
+        user: {
+          id: user.id,
+          name: user.name,
+          phone: user.phone,
+          role: user.role,
+          branchId: user.branchId,
+          scopeKey: user.scopeKey,
+          walletBalance: 0,
+          loyaltyPoints: initialPoints,
+        },
+        message: `تم إنشاء حسابك بنجاح! مرحباً بك في ${scope.branchName || "UniFood"} 🎉`,
+      });
+      return;
+    }
 
     // إبطال أي رموز قديمة مسجلة ضمن نفس النطاق فقط
     await prisma.phoneVerificationToken.updateMany({
@@ -593,44 +642,54 @@ router.post("/login", async (req: Request, res: Response) => {
 
     // التحقق من تفعيل رقم الهاتف ضمن نطاق الفرع
     if (!user.isVerified) {
-      await prisma.phoneVerificationToken.updateMany({
-        where: { phone: user.phone, scopeKey: scope.scopeKey, used: false },
-        data: { used: true },
-      });
-      clearOtpFailures(`verify_${user.phone}_${scope.scopeKey}`);
+      const { resolveEffectiveCustomerVerification } = await import("../services/settings.service.js");
+      const verificationPolicy = await resolveEffectiveCustomerVerification(scope.branchId);
 
-      const otpCode = crypto.randomInt(100000, 1000000).toString();
-      const magicToken = crypto.randomUUID();
-
-      await prisma.phoneVerificationToken.create({
-        data: {
-          phone: user.phone,
-          scopeKey: scope.scopeKey,
-          code: otpCode,
-          token: magicToken,
-          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
-        },
-      });
-
-      const baseUrl = getTrustedAppBaseUrl(req);
-      const magicLink = buildMagicVerifyUrl(baseUrl, magicToken, scope.branchSlug);
-
-      const dispatchRes = await dispatchVerificationOtp(user.phone, otpCode, magicLink, user.name, undefined, scope);
-
-      if (dispatchRes.autoVerified) {
+      if (!verificationPolicy.effectiveRequired) {
         await prisma.user.update({
           where: { id: user.id },
           data: { isVerified: true },
         });
       } else {
-        res.status(403).json({
-          error: "يرجى تفعيل رقم هاتفك أولاً عبر كود أو رابط الواتساب لإتمام تسجيل الدخول",
-          requireVerification: true,
-          phone: user.phone,
-          branchId: user.branchId,
-          scopeKey: user.scopeKey,
+        await prisma.phoneVerificationToken.updateMany({
+          where: { phone: user.phone, scopeKey: scope.scopeKey, used: false },
+          data: { used: true },
         });
-        return;
+        clearOtpFailures(`verify_${user.phone}_${scope.scopeKey}`);
+
+        const otpCode = crypto.randomInt(100000, 1000000).toString();
+        const magicToken = crypto.randomUUID();
+
+        await prisma.phoneVerificationToken.create({
+          data: {
+            phone: user.phone,
+            scopeKey: scope.scopeKey,
+            code: otpCode,
+            token: magicToken,
+            expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+          },
+        });
+
+        const baseUrl = getTrustedAppBaseUrl(req);
+        const magicLink = buildMagicVerifyUrl(baseUrl, magicToken, scope.branchSlug);
+
+        const dispatchRes = await dispatchVerificationOtp(user.phone, otpCode, magicLink, user.name, undefined, scope);
+
+        if (dispatchRes.autoVerified) {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { isVerified: true },
+          });
+        } else {
+          res.status(403).json({
+            error: "يرجى تفعيل رقم هاتفك أولاً عبر كود أو رابط الواتساب لإتمام تسجيل الدخول",
+            requireVerification: true,
+            phone: user.phone,
+            branchId: user.branchId,
+            scopeKey: user.scopeKey,
+          });
+          return;
+        }
       }
     }
 

@@ -14,7 +14,9 @@ import {
   getRestaurantLocationSettings,
   updateRestaurantLocationSettings,
   getContactChannelsSettings,
-  updateContactChannelsSettings
+  updateContactChannelsSettings,
+  getCustomerVerificationSettings,
+  updateCustomerVerificationSettings
 } from "../../services/settings.service.js";
 import { 
   notifyBranchesListChanged,
@@ -184,7 +186,37 @@ router.put("/change-password", async (req: AuthRequest, res: Response) => {
   }
 });
 
-// 9. استرجاع إعدادات نظام نقاط الولاء والمكافآت
+// 9. استرجاع إعدادات تفعيل حسابات العملاء لأول مرة (المنصة بشكل عام)
+router.get("/settings/verification", async (_req: AuthRequest, res: Response) => {
+  try {
+    const settings = await getCustomerVerificationSettings();
+    res.json(settings);
+  } catch (error) {
+    res.status(500).json({ error: "فشل جلب إعدادات تفعيل الحسابات" });
+  }
+});
+
+// 9.1 تحديث تفعيل/تعطيل طلب التحقق عند إنشاء حساب عميل جديد على المنصة
+router.put("/settings/verification", async (req: AuthRequest, res: Response) => {
+  try {
+    const { requireVerificationOnSignup } = req.body;
+    const updated = await updateCustomerVerificationSettings({
+      requireVerificationOnSignup: Boolean(requireVerificationOnSignup),
+    });
+    res.json({
+      success: true,
+      message: updated.requireVerificationOnSignup
+        ? "تم تفعيل طلب التحقق عبر الواتساب عند إنشاء الحسابات الجديدة على المنصة ✅"
+        : "تم إيقاف التحقق عند التسجيل على المنصة (يُفعل الحساب تلقائياً ما لم يُخصص المتجر غير ذلك) ⚡",
+      settings: updated,
+    });
+  } catch (error) {
+    console.error("Update verification settings error:", error);
+    res.status(500).json({ error: "فشل تحديث إعدادات تفعيل الحسابات" });
+  }
+});
+
+// 9.2 استرجاع إعدادات نظام نقاط الولاء والمكافآت
 router.get("/settings/loyalty", async (_req: AuthRequest, res: Response) => {
   try {
     const settings = await getLoyaltySettings();

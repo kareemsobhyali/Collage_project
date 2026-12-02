@@ -10,6 +10,13 @@ import pino from 'pino';
 // @ts-ignore
 import QRCode from 'qrcode';
 import prisma from '../prisma.js';
+import {
+  SendMessageOptions,
+  hasConnectedWhatsAppOtpSession,
+  selectWhatsAppSessionForMessage,
+} from './whatsapp.helpers.js';
+
+export type { SendMessageOptions };
 
 export interface WhatsAppAccountSession {
   account: any;
@@ -22,12 +29,6 @@ export interface WhatsAppAccountSession {
   isSyncingFiles: boolean;
   sessionDir: string;
   sessionSyncTimer: NodeJS.Timeout | null;
-}
-
-export interface SendMessageOptions {
-  branchId?: string;
-  type?: 'OTP' | 'ADMIN_ALERT' | 'ORDER';
-  accountId?: string;
 }
 
 class WhatsAppService {
@@ -590,76 +591,17 @@ class WhatsAppService {
     return Boolean(session && session.isConnected);
   }
 
-  // الموجه الذكي لاختيار حساب الواتساب المناسب بناءً على الدور أو المطعم المخصص
+  /**
+   * فحص وجود رقم واتساب متصل ومفعل لإرسال أكواد التفعيل لنطاق محدد (متجر أو منصة)
+   * مع ضمان عدم استخدام رقم خاص بمتجر آخر خارج نطاقه
+   */
+  public hasConnectedOtpSession(branchId?: string | null): boolean {
+    return hasConnectedWhatsAppOtpSession(this.sessions.values(), branchId);
+  }
+
+  // الموجه الذكي لاختيار حساب الواتساب المناسب بناءً على الدور أو المطعم المخصص مع عزل أرقام المطاعم
   public selectSessionForMessage(options?: SendMessageOptions): WhatsAppAccountSession | null {
-    if (!options) {
-      // Return default or any connected
-      for (const session of this.sessions.values()) {
-        if (session.isConnected && session.account.isDefault) return session;
-      }
-      for (const session of this.sessions.values()) {
-        if (session.isConnected) return session;
-      }
-      return null;
-    }
-
-    // 1. إذا تم تحديد accountId بعينه
-    if (options.accountId) {
-      const s = this.sessions.get(options.accountId);
-      if (s && s.isConnected) return s;
-    }
-
-    // 2. إذا كانت الرسالة متعلقة بمطعم محدد (branchId)، نبحث أولاً عن حساب مخصص لهذا المطعم
-    if (options.branchId) {
-      for (const session of this.sessions.values()) {
-        if (session.isConnected && session.account.branchId === options.branchId) {
-          return session;
-        }
-      }
-    }
-
-    // 3. مطابقة نوع الرسالة (OTP)
-    if (options.type === 'OTP') {
-      for (const session of this.sessions.values()) {
-        if (session.isConnected && session.account.sendOtp) {
-          return session;
-        }
-      }
-    }
-
-    // 4. مطابقة تنبيهات الإدارة وتقارير الشيفت (ADMIN_ALERT)
-    if (options.type === 'ADMIN_ALERT') {
-      for (const session of this.sessions.values()) {
-        if (session.isConnected && session.account.sendAdminAlerts) {
-          return session;
-        }
-      }
-    }
-
-    // 5. مطابقة إشعارات طلبات العملاء (ORDER)
-    if (options.type === 'ORDER') {
-      for (const session of this.sessions.values()) {
-        if (session.isConnected && session.account.sendCustomerOrders) {
-          return session;
-        }
-      }
-    }
-
-    // 6. الاحتياطي: الحساب الافتراضي
-    for (const session of this.sessions.values()) {
-      if (session.isConnected && session.account.isDefault) {
-        return session;
-      }
-    }
-
-    // 7. الاحتياطي النهائي: أي حساب متصل ونشط
-    for (const session of this.sessions.values()) {
-      if (session.isConnected) {
-        return session;
-      }
-    }
-
-    return null;
+    return selectWhatsAppSessionForMessage(this.sessions, options);
   }
 
   public formatEgyptianJid(phone: string): string {

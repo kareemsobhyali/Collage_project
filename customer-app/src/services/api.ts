@@ -1221,6 +1221,28 @@ export const api = {
     return data;
   },
 
+  // 37.1 إعدادات تفعيل حسابات العملاء لأول مرة (المنصة بشكل عام)
+  async getVerificationSettings() {
+    const res = await fetch(`${API_BASE_URL}/admin/settings/verification`, {
+      headers: getAdminHeaders(),
+      cache: 'no-store',
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل جلب إعدادات تفعيل الحسابات');
+    return data;
+  },
+
+  async updateVerificationSettings(requireVerificationOnSignup: boolean) {
+    const res = await fetch(`${API_BASE_URL}/admin/settings/verification`, {
+      method: 'PUT',
+      headers: getAdminHeaders(),
+      body: JSON.stringify({ requireVerificationOnSignup }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل حفظ إعدادات تفعيل الحسابات');
+    return data;
+  },
+
   // 37. إعدادات نظام نقاط الولاء
   async getPublicLoyaltySettings() {
     try {
@@ -2110,9 +2132,87 @@ export const api = {
     return data;
   },
 
+  // 34.5 إعدادات التفعيل بالواتساب وربط حساب واتساب المطعم (مدير المطعم)
+  async getBranchVerificationWhatsApp() {
+    const res = await fetch(`${API_BASE_URL}/branch/verification-whatsapp`, {
+      headers: getBranchHeaders(),
+      cache: 'no-store',
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل جلب بيانات الواتساب وتفعيل العملاء');
+    return data;
+  },
+
+  async updateBranchVerificationSettings(mode: 'INHERIT' | 'ENABLED' | 'DISABLED') {
+    const res = await fetch(`${API_BASE_URL}/branch/verification-settings`, {
+      method: 'PUT',
+      headers: getBranchHeaders(),
+      body: JSON.stringify({ mode }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل حفظ إعداد التفعيل للمتجر');
+    return data;
+  },
+
+  async createBranchWhatsAppAccount(payload: { name?: string; sendOtp?: boolean; sendCustomerOrders?: boolean }) {
+    const res = await fetch(`${API_BASE_URL}/branch/whatsapp/accounts`, {
+      method: 'POST',
+      headers: getBranchHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل إنشاء حساب واتساب للمطعم');
+    return data;
+  },
+
+  async updateBranchWhatsAppAccount(
+    id: string,
+    payload: { name?: string; sendOtp?: boolean; sendCustomerOrders?: boolean; isActive?: boolean }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/branch/whatsapp/accounts/${id}`, {
+      method: 'PUT',
+      headers: getBranchHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تحديث حساب واتساب المطعم');
+    return data;
+  },
+
+  async refreshBranchWhatsAppQr(id: string) {
+    const res = await fetch(`${API_BASE_URL}/branch/whatsapp/accounts/${id}/refresh-qr`, {
+      method: 'POST',
+      headers: getBranchHeaders(),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تحديث رمز QR');
+    return data;
+  },
+
+  async disconnectBranchWhatsAppAccount(id: string) {
+    const res = await fetch(`${API_BASE_URL}/branch/whatsapp/accounts/${id}/disconnect`, {
+      method: 'POST',
+      headers: getBranchHeaders(),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل فصل جلسة الواتساب');
+    return data;
+  },
+
+  async deleteBranchWhatsAppAccount(id: string) {
+    const res = await fetch(`${API_BASE_URL}/branch/whatsapp/accounts/${id}`, {
+      method: 'DELETE',
+      headers: getBranchHeaders(),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل حذف حساب الواتساب');
+    return data;
+  },
+
   // 35. خدمات بوابة الرسائل SMS Gateway
-  async getSmsConfig() {
-    const res = await fetch(`${API_BASE_URL}/sms-gateway/config`);
+  async getSmsConfig(branchId?: string | null) {
+    const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    const res = await fetch(`${API_BASE_URL}/sms-gateway/config${qs}`, { cache: 'no-store' });
     const data = await res.json();
     return data;
   },

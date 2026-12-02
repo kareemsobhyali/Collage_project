@@ -795,6 +795,7 @@ async function autoSyncDatabaseSchema() {
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "spinWheelPrizes" TEXT;`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "cashbackEnabled" BOOLEAN DEFAULT false;`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "cashbackPercentage" DOUBLE PRECISION DEFAULT 5.0;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "requireCustomerVerification" BOOLEAN;`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "settingsPassword" TEXT;`,
       `ALTER TABLE "BranchUser" ADD COLUMN IF NOT EXISTS "role" TEXT DEFAULT 'STAFF';`,
       `CREATE INDEX IF NOT EXISTS "BranchUser_role_idx" ON "BranchUser"("role");`,

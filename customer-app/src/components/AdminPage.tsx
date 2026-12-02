@@ -221,6 +221,14 @@ export const AdminPage: React.FC = () => {
   const [savingLoyaltySettings, setSavingLoyaltySettings] = useState(false);
   const [loyaltySaveSuccess, setLoyaltySaveSuccess] = useState(false);
 
+  // Customer First-Time Signup Verification Settings (Platform-wide)
+  const [verificationSettings, setVerificationSettings] = useState<{ requireVerificationOnSignup: boolean }>({
+    requireVerificationOnSignup: true,
+  });
+  const [loadingVerificationSettings, setLoadingVerificationSettings] = useState(false);
+  const [savingVerificationSettings, setSavingVerificationSettings] = useState(false);
+  const [verificationSaveSuccess, setVerificationSaveSuccess] = useState<string | null>(null);
+
   // Contact Channels Settings (Landing page "Join as Partner" section)
   const [contactSettings, setContactSettings] = useState<{
     whatsappEnabled: boolean;
@@ -729,6 +737,7 @@ export const AdminPage: React.FC = () => {
   const [newManagerUsername, setNewManagerUsername] = useState('');
   const [newManagerPassword, setNewManagerPassword] = useState('');
   const [newSettingsPassword, setNewSettingsPassword] = useState('');
+  const [newVerificationMode, setNewVerificationMode] = useState<'INHERIT' | 'ENABLED' | 'DISABLED'>('INHERIT');
 
   // Edit Branch Form
   const [editName, setEditName] = useState('');
@@ -737,6 +746,7 @@ export const AdminPage: React.FC = () => {
   const [editManagerUsername, setEditManagerUsername] = useState('');
   const [editManagerPassword, setEditManagerPassword] = useState('');
   const [editSettingsPassword, setEditSettingsPassword] = useState('');
+  const [editVerificationMode, setEditVerificationMode] = useState<'INHERIT' | 'ENABLED' | 'DISABLED'>('INHERIT');
   const [editCashbackEnabled, setEditCashbackEnabled] = useState(false);
   const [editCashbackPercentage, setEditCashbackPercentage] = useState('5');
   const [editSlug, setEditSlug] = useState('');
@@ -1935,6 +1945,42 @@ export const AdminPage: React.FC = () => {
 
 
   // System Settings & Loyalty Handlers
+  const fetchVerificationSettings = async () => {
+    try {
+      setLoadingVerificationSettings(true);
+      const data = await api.getVerificationSettings();
+      if (data && typeof data.requireVerificationOnSignup === 'boolean') {
+        setVerificationSettings({ requireVerificationOnSignup: data.requireVerificationOnSignup });
+      }
+    } catch (err: any) {
+      console.error('فشل جلب إعدادات تفعيل الحسابات:', err);
+    } finally {
+      setLoadingVerificationSettings(false);
+    }
+  };
+
+  const handleToggleGlobalVerification = async (nextValue: boolean) => {
+    try {
+      setSavingVerificationSettings(true);
+      setVerificationSaveSuccess(null);
+      const res = await api.updateVerificationSettings(nextValue);
+      setVerificationSettings({
+        requireVerificationOnSignup: res?.settings?.requireVerificationOnSignup ?? nextValue,
+      });
+      setVerificationSaveSuccess(
+        res?.message ||
+          (nextValue
+            ? 'تم تفعيل طلب التحقق بالواتساب للعملاء الجدد على المنصة ✅'
+            : 'تم إيقاف طلب التحقق للعملاء الجدد على المنصة ⚡')
+      );
+      setTimeout(() => setVerificationSaveSuccess(null), 4000);
+    } catch (err: any) {
+      alert(err.message || 'فشل تحديث إعدادات تفعيل الحسابات');
+    } finally {
+      setSavingVerificationSettings(false);
+    }
+  };
+
   const fetchLoyaltySettings = async () => {
     try {
       setLoadingLoyaltySettings(true);
@@ -2239,9 +2285,12 @@ export const AdminPage: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'SETTINGS') {
+      fetchVerificationSettings();
       fetchLoyaltySettings();
       fetchSoundSettings();
       fetchContactChannelsSettings();
+    } else if (activeTab === 'WHATSAPP' || activeTab === 'BRANCHES') {
+      fetchVerificationSettings();
     }
   }, [activeTab]);
 
@@ -2933,6 +2982,12 @@ export const AdminPage: React.FC = () => {
           managerUsername: newManagerUsername.trim() || undefined,
           managerPassword: newManagerPassword.trim() || undefined,
           settingsPassword: newSettingsPassword.trim() || undefined,
+          requireCustomerVerification:
+            newVerificationMode === 'ENABLED'
+              ? true
+              : newVerificationMode === 'DISABLED'
+              ? false
+              : null,
         }),
       });
       const data = await res.json();
@@ -2950,6 +3005,7 @@ export const AdminPage: React.FC = () => {
       setNewManagerUsername('');
       setNewManagerPassword('');
       setNewSettingsPassword('');
+      setNewVerificationMode('INHERIT');
       setShowAddBranchModal(false);
       fetchDashboardData();
     } catch (err: any) {
@@ -3211,6 +3267,13 @@ export const AdminPage: React.FC = () => {
     setEditManagerUsername(managerUser?.username || '');
     setEditManagerPassword('');
     setEditSettingsPassword(branch.settingsPassword || '');
+    setEditVerificationMode(
+      branch.requireCustomerVerification === true
+        ? 'ENABLED'
+        : branch.requireCustomerVerification === false
+        ? 'DISABLED'
+        : 'INHERIT'
+    );
     setEditCashbackEnabled(branch.cashbackEnabled ?? false);
     setEditCashbackPercentage(String(branch.cashbackPercentage ?? 5));
   };
@@ -3249,6 +3312,12 @@ export const AdminPage: React.FC = () => {
           managerUsername: editManagerUsername.trim() || undefined,
           managerPassword: editManagerPassword.trim() || undefined,
           settingsPassword: editSettingsPassword.trim() || null,
+          requireCustomerVerification:
+            editVerificationMode === 'ENABLED'
+              ? true
+              : editVerificationMode === 'DISABLED'
+              ? false
+              : null,
           operationalStatus: editOperationalStatus,
           cashbackEnabled: editCashbackEnabled,
           cashbackPercentage: parseFloat(editCashbackPercentage) || 0,
@@ -3575,6 +3644,7 @@ export const AdminPage: React.FC = () => {
         <AdminBranchesAndZonesTabs
           activeTab={activeTab}
           branchSearch={branchSearch}
+          verificationSettings={verificationSettings}
           setBranchSearch={setBranchSearch}
           setBulkImportBranch={setBulkImportBranch}
           filteredBranches={filteredBranches}
@@ -3781,10 +3851,19 @@ export const AdminPage: React.FC = () => {
           sendingCampaign={sendingCampaign}
           handleCancelPendingMarketing={handleCancelPendingMarketing}
           cancellingCampaign={cancellingCampaign}
+          verificationSettings={verificationSettings}
+          savingVerificationSettings={savingVerificationSettings}
+          verificationSaveSuccess={verificationSaveSuccess}
+          handleToggleGlobalVerification={handleToggleGlobalVerification}
         />
 
         <AdminSettingsAndSupportTabs
           activeTab={activeTab}
+          verificationSettings={verificationSettings}
+          loadingVerificationSettings={loadingVerificationSettings}
+          savingVerificationSettings={savingVerificationSettings}
+          verificationSaveSuccess={verificationSaveSuccess}
+          handleToggleGlobalVerification={handleToggleGlobalVerification}
           loyaltySettings={loyaltySettings}
           setLoyaltySettings={setLoyaltySettings}
           handleSaveLoyaltySettings={handleSaveLoyaltySettings}
@@ -3918,6 +3997,8 @@ export const AdminPage: React.FC = () => {
         setNewManagerPassword={setNewManagerPassword}
         newSettingsPassword={newSettingsPassword}
         setNewSettingsPassword={setNewSettingsPassword}
+        newVerificationMode={newVerificationMode}
+        setNewVerificationMode={setNewVerificationMode}
         editName={editName}
         setEditName={setEditName}
         editPosUsername={editPosUsername}
@@ -3929,6 +4010,9 @@ export const AdminPage: React.FC = () => {
         editManagerPassword={editManagerPassword}
         setEditManagerPassword={setEditManagerPassword}
         editSettingsPassword={editSettingsPassword}
+        editVerificationMode={editVerificationMode}
+        setEditVerificationMode={setEditVerificationMode}
+        globalVerificationEnabled={verificationSettings.requireVerificationOnSignup}
         setEditSettingsPassword={setEditSettingsPassword}
         editCashbackEnabled={editCashbackEnabled}
         setEditCashbackEnabled={setEditCashbackEnabled}

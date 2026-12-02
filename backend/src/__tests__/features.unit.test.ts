@@ -29,6 +29,16 @@ import {
   isFreeDeliveryTimeValid,
   computeBranchCrowdInfo,
 } from "../routes/customer/customer.helpers.js";
+import prisma from "../prisma.js";
+import {
+  parseBranchVerificationSetting,
+  resolveEffectiveCustomerVerification,
+} from "../services/settings.service.js";
+import {
+  hasConnectedWhatsAppOtpSession,
+  selectWhatsAppSessionForMessage,
+  WhatsAppRoutingSession,
+} from "../services/whatsapp.helpers.js";
 
 describe("1. Per-Branch Isolated Customer Auth & Session Security", () => {
   it("generates and verifies isolated JWT tokens per branch for the same phone number", () => {
@@ -325,5 +335,136 @@ describe("7. Modular Customer Route Helpers (Promo Validation, Working Hours, Fr
     assert.equal(computeBranchCrowdInfo(1).crowdLevel, "LOW");
     assert.equal(computeBranchCrowdInfo(4).crowdLevel, "MEDIUM");
     assert.equal(computeBranchCrowdInfo(7).crowdLevel, "HIGH");
+  });
+});
+
+describe("8. Customer Verification Policy & Store WhatsApp Isolation", () => {
+  it("parses tri-state per-store verification settings consistently", () => {
+    assert.equal(parseBranchVerificationSetting(true), true);
+    assert.equal(parseBranchVerificationSetting("true"), true);
+    assert.equal(parseBranchVerificationSetting("ENABLED"), true);
+
+    assert.equal(parseBranchVerificationSetting(false), false);
+    assert.equal(parseBranchVerificationSetting("false"), false);
+    assert.equal(parseBranchVerificationSetting("DISABLED"), false);
+
+    assert.equal(parseBranchVerificationSetting(null), null);
+    assert.equal(parseBranchVerificationSetting(undefined), null);
+    assert.equal(parseBranchVerificationSetting(""), null);
+    assert.equal(parseBranchVerificationSetting("INHERIT"), null);
+  });
+
+  it("resolves effective signup verification across global setting and independent store overrides", async () => {
+    const origSystemFindUnique = (prisma.systemSetting as any).findUnique;
+    const origBranchFindUnique = (prisma.branch as any).findUnique;
+
+    let globalEnabled = false;
+    const branchOverrides: Record<string, boolean | null> = {
+      "branch-enabled": true,
+      "branch-disabled": false,
+      "branch-inherit": null,
+    };
+
+    (prisma.systemSetting as any).findUnique = async () => ({
+      key: "customer_verification_settings",
+      value: JSON.stringify({ requireVerificationOnSignup: globalEnabled }),
+    });
+    (prisma.branch as any).findUnique = async (args: any) => {
+      const id = args?.where?.id;
+      if (!(id in branchOverrides)) return null;
+      return { requireCustomerVerification: branchOverrides[id] };
+    };
+
+    try {
+      // Global OFF + branch overrides
+      assert.equal((await resolveEffectiveCustomerVerification(null)).effectiveRequired, false);
+      assert.equal((await resolveEffectiveCustomerVerification("branch-inherit")).effectiveRequired, false);
+      assert.equal((await resolveEffectiveCustomerVerification("branch-enabled")).effectiveRequired, true);
+      assert.equal((await resolveEffectiveCustomerVerification("branch-disabled")).effectiveRequired, false);
+
+      // Global ON + branch overrides
+      globalEnabled = true;
+      assert.equal((await resolveEffectiveCustomerVerification(null)).effectiveRequired, true);
+      assert.equal((await resolveEffectiveCustomerVerification("branch-inherit")).effectiveRequired, true);
+      assert.equal((await resolveEffectiveCustomerVerification("branch-disabled")).effectiveRequired, false);
+      assert.equal((await resolveEffectiveCustomerVerification("branch-enabled")).effectiveRequired, true);
+    } finally {
+      (prisma.systemSetting as any).findUnique = origSystemFindUnique;
+      (prisma.branch as any).findUnique = origBranchFindUnique;
+    }
+  });
+
+  it("enforces strict WhatsApp session isolation between stores and platform", () => {
+    const sessionsMap = new Map<string, WhatsAppRoutingSession>();
+
+    const makeSession = (overrides: {
+      id: string;
+      branchId: string | null;
+      isDefault?: boolean;
+      isActive?: boolean;
+      sendOtp?: boolean;
+      sendCustomerOrders?: boolean;
+      isConnected?: boolean;
+    }): WhatsAppRoutingSession => ({
+      account: {
+        id: overrides.id,
+        name: overrides.id,
+        branchId: overrides.branchId,
+        isDefault: overrides.isDefault ?? false,
+        isActive: overrides.isActive ?? true,
+        sendOtp: overrides.sendOtp ?? true,
+        sendAdminAlerts: false,
+        sendCustomerOrders: overrides.sendCustomerOrders ?? true,
+      },
+      isConnected: overrides.isConnected ?? true,
+    });
+
+    // Only Store A is connected — platform and Store B have no connected WhatsApp
+    sessionsMap.set(
+      "store-a-wa",
+      makeSession({ id: "store-a-wa", branchId: "store-a", sendOtp: true, sendCustomerOrders: true })
+    );
+
+    // Store A uses its own WhatsApp
+    assert.equal(hasConnectedWhatsAppOtpSession(sessionsMap.values(), "store-a"), true);
+    assert.equal(
+      selectWhatsAppSessionForMessage(sessionsMap, { type: "OTP", branchId: "store-a" })?.account.id,
+      "store-a-wa"
+    );
+
+    // Global platform signup and Store B MUST NOT leak/use Store A's WhatsApp
+    assert.equal(hasConnectedWhatsAppOtpSession(sessionsMap.values(), null), false);
+    assert.equal(selectWhatsAppSessionForMessage(sessionsMap, { type: "OTP" }), null);
+    assert.equal(hasConnectedWhatsAppOtpSession(sessionsMap.values(), "store-b"), false);
+    assert.equal(selectWhatsAppSessionForMessage(sessionsMap, { type: "OTP", branchId: "store-b" }), null);
+
+    // Add a global platform WhatsApp — Store B falls back to platform, while Store A keeps its own
+    sessionsMap.set(
+      "platform-wa",
+      makeSession({ id: "platform-wa", branchId: null, isDefault: true, sendOtp: true })
+    );
+    assert.equal(hasConnectedWhatsAppOtpSession(sessionsMap.values(), null), true);
+    assert.equal(
+      selectWhatsAppSessionForMessage(sessionsMap, { type: "OTP", branchId: "store-b" })?.account.id,
+      "platform-wa"
+    );
+    assert.equal(
+      selectWhatsAppSessionForMessage(sessionsMap, { type: "OTP", branchId: "store-a" })?.account.id,
+      "store-a-wa"
+    );
+
+    // Store C disables sendOtp on its own WhatsApp -> OTP falls back to platform, ORDER still uses Store C
+    sessionsMap.set(
+      "store-c-wa",
+      makeSession({ id: "store-c-wa", branchId: "store-c", sendOtp: false, sendCustomerOrders: true })
+    );
+    assert.equal(
+      selectWhatsAppSessionForMessage(sessionsMap, { type: "OTP", branchId: "store-c" })?.account.id,
+      "platform-wa"
+    );
+    assert.equal(
+      selectWhatsAppSessionForMessage(sessionsMap, { type: "ORDER", branchId: "store-c" })?.account.id,
+      "store-c-wa"
+    );
   });
 });

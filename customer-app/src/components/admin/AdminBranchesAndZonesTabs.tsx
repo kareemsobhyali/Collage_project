@@ -30,6 +30,7 @@ import { formatDistance } from '../../services/campusLocations';
 export const AdminBranchesAndZonesTabs: React.FC<any> = ({
   activeTab,
   branchSearch,
+  verificationSettings,
   setBranchSearch,
   setBulkImportBranch,
   filteredBranches,
@@ -167,6 +168,31 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                                 معطل
                               </span>
                             )}
+                            {(() => {
+                              const effectiveOn =
+                                branch.requireCustomerVerification !== null && branch.requireCustomerVerification !== undefined
+                                  ? Boolean(branch.requireCustomerVerification)
+                                  : Boolean(verificationSettings?.requireVerificationOnSignup ?? true);
+                              const isOverride =
+                                branch.requireCustomerVerification !== null && branch.requireCustomerVerification !== undefined;
+                              return (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                    effectiveOn
+                                      ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}
+                                  title={
+                                    isOverride
+                                      ? 'إعداد مخصص لهذا المتجر'
+                                      : 'يتبع إعداد التحقق العام للمنصة'
+                                  }
+                                >
+                                  {effectiveOn ? '🔐 التفعيل: مفعّل' : '⚡ التفعيل: معطّل'}
+                                  {!isOverride && ' (المنصة)'}
+                                </span>
+                              );
+                            })()}
                           </div>
 
                           {/* Slug pill */}

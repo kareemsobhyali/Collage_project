@@ -69,6 +69,7 @@ model Branch {
   spinWheelPrizes            String?               // تخصيص جوائز ونسب عجلة الحظ (JSON)
   cashbackEnabled            Boolean               @default(false) // تشغيل أو إيقاف الكاش باك الخاص بالفرع
   cashbackPercentage         Float                 @default(5.0)   // نسبة الكاش باك المئوية للفرع (مثال: 5% أو 10%)
+  requireCustomerVerification Boolean?             // null = اتباع إعداد المنصة العام | true = تفعيل التحقق للمتجر | false = إيقاف التحقق للمتجر
   settingsPassword           String?               // رمز أو كلمة مرور قفل لوحة تحكم وإعدادات الفرع (يحددها الأدمن)
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt

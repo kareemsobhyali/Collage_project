@@ -162,6 +162,8 @@ export const AdminBranchModals: React.FC<any> = ({
   setNewManagerPassword,
   newSettingsPassword,
   setNewSettingsPassword,
+  newVerificationMode,
+  setNewVerificationMode,
   editName,
   setEditName,
   editPosUsername,
@@ -173,6 +175,9 @@ export const AdminBranchModals: React.FC<any> = ({
   editManagerPassword,
   setEditManagerPassword,
   editSettingsPassword,
+  editVerificationMode,
+  setEditVerificationMode,
+  globalVerificationEnabled,
   setEditSettingsPassword,
   editCashbackEnabled,
   setEditCashbackEnabled,
@@ -557,6 +562,36 @@ export const AdminBranchModals: React.FC<any> = ({
                     placeholder="مثال: 1234 لمنع الكاشير من تغيير بيانات الفرع"
                     className="w-full px-3 py-2 bg-white border border-amber-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-amber-500 font-mono"
                   />
+                </div>
+              </div>
+
+              {/* إعداد تفعيل حسابات عملاء المتجر لأول مرة */}
+              <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>تفعيل التحقق بالواتساب لعملاء هذا المتجر عند التسجيل:</span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { key: 'INHERIT', label: `حسب المنصة (${globalVerificationEnabled ? 'مفعّل' : 'معطّل'})` },
+                    { key: 'ENABLED', label: '🔐 مفعّل للمتجر' },
+                    { key: 'DISABLED', label: '⚡ معطّل للمتجر' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setNewVerificationMode?.(opt.key)}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                        (newVerificationMode || 'INHERIT') === opt.key
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
               </div>
@@ -1635,6 +1670,39 @@ export const AdminBranchModals: React.FC<any> = ({
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* التحكم المنفصل في تفعيل حسابات العملاء عبر الواتساب لهذا المتجر */}
+              <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2.5">
+                <div>
+                  <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+                    <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>تفعيل التحقق بالواتساب لعملاء هذا المتجر عند التسجيل لأول مرة:</span>
+                  </span>
+                  <span className="text-[10px] text-slate-600 block mt-0.5">
+                    تحكم منفصل لهذا المتجر، ويمكن لمدير المطعم أيضاً ربط واتساب مطعمه وتغيير هذا الخيار من لوحة <code>/manager</code>.
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { key: 'INHERIT', label: `حسب المنصة (${globalVerificationEnabled ? 'مفعّل' : 'معطّل'})` },
+                    { key: 'ENABLED', label: '🔐 مفعّل للمتجر' },
+                    { key: 'DISABLED', label: '⚡ معطّل للمتجر' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setEditVerificationMode?.(opt.key)}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                        (editVerificationMode || 'INHERIT') === opt.key
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               </div>
 

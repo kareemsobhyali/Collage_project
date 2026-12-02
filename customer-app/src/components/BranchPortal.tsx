@@ -17,6 +17,7 @@ import {
   Award,
   Users,
   Star,
+  MessageSquare,
 } from 'lucide-react';
 import { API_BASE_URL, api, getFullImageUrl } from '../services/api';
 import { BranchPortalLoginView } from './branch-portal/BranchPortalLoginView';
@@ -25,6 +26,7 @@ import { BranchOrdersTab } from './branch-portal/BranchOrdersTab';
 import { BranchMenuAndModifiersTab } from './branch-portal/BranchMenuAndModifiersTab';
 import { BranchMarketingAndCrmTabs } from './branch-portal/BranchMarketingAndCrmTabs';
 import { BranchSettingsAndFinanceTabs } from './branch-portal/BranchSettingsAndFinanceTabs';
+import { BranchWhatsAppTab } from './branch-portal/BranchWhatsAppTab';
 import { BranchPortalModals } from './branch-portal/BranchPortalModals';
 
 export interface BranchPortalProps {
@@ -70,6 +72,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
     | 'MODIFIERS'
     | 'DELIVERY'
     | 'SUPPORT'
+    | 'WHATSAPP'
     | 'SETTINGS'
     | 'FINANCE';
   const [activeTab, setActiveTab] = useState<BranchPortalTab>('OVERVIEW');
@@ -1165,6 +1168,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             { id: 'MODIFIERS', label: 'أقسام الإضافات', icon: Sliders },
             { id: 'DELIVERY', label: 'التوصيل والكباتن', icon: Truck },
             { id: 'FINANCE', label: 'التقارير والمبيعات', icon: TrendingUp },
+            { id: 'WHATSAPP', label: 'الواتساب والتفعيل', icon: MessageSquare },
             { id: 'SETTINGS', label: 'بيانات وإعدادات الفرع', icon: Store },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1393,6 +1397,9 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             loadingStats={loadingStats}
             onRefreshStats={loadBranchStats}
           />
+        )}
+        {activeTab === 'WHATSAPP' && (
+          <BranchWhatsAppTab branchName={branch.name} />
         )}
       </main>
 

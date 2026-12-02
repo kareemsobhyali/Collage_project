@@ -25,13 +25,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ branch, onSuccess, onClose
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState<number>(0);
   const [otpChannel, setOtpChannel] = useState<'WHATSAPP' | 'SMS'>('WHATSAPP');
-  const [_smsGatewayConfig, setSmsGatewayConfig] = useState<{ channelMode: string; isSmsGatewayOnline: boolean; isWhatsAppOnline?: boolean } | null>(null);
+  const [smsGatewayConfig, setSmsGatewayConfig] = useState<{
+    channelMode: string;
+    isSmsGatewayOnline: boolean;
+    isWhatsAppOnline?: boolean;
+    requireVerificationOnSignup?: boolean;
+    globalVerificationEnabled?: boolean;
+    branchVerificationOverride?: boolean | null;
+  } | null>(null);
 
   useEffect(() => {
-    api.getSmsConfig().then(cfg => {
+    api.getSmsConfig(activeBranchId).then(cfg => {
       if (cfg) setSmsGatewayConfig(cfg);
     }).catch(() => {});
-  }, []);
+  }, [activeBranchId]);
 
   // عداد تنازلي لإعادة إرسال كود التحقق
   useEffect(() => {
@@ -356,7 +363,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ branch, onSuccess, onClose
               </div>
             </div>
 
-            {mode === 'REGISTER' && (
+            {mode === 'REGISTER' && smsGatewayConfig?.requireVerificationOnSignup === false && (
+              <div className="p-2.5 bg-amber-50/80 border border-amber-200/80 rounded-xl flex items-center gap-2 text-xs text-amber-900">
+                <Check className="w-4 h-4 text-amber-600 shrink-0" />
+                <span className="text-[11px] font-bold">⚡ سيتم تفعيل حسابك وتسجيل دخولك فورياً دون الحاجة لكود تحقق</span>
+              </div>
+            )}
+            {mode === 'REGISTER' && smsGatewayConfig?.requireVerificationOnSignup !== false && smsGatewayConfig?.isWhatsAppOnline !== false && (
               <div className="p-2.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center gap-2 text-xs text-emerald-800">
                 <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="text-[11px] font-bold">يصلك كود التفعيل ورابط الدخول المباشر عبر الواتساب (WhatsApp) 💬</span>

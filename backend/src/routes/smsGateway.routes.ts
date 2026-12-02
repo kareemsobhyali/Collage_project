@@ -1,4 +1,5 @@
 import { Router, Request, Response } from "express";
+import prisma from "../prisma.js";
 import { smsGatewayService } from "../services/smsGateway.service.js";
 import { requireSuperAdmin } from "../middleware/auth.js";
 
@@ -31,15 +32,34 @@ const authenticateGatewayDevice = async (req: Request, res: Response, next: Func
   next();
 };
 
-// 1. استرجاع إعدادات وقنوات التفعيل للعميل
-router.get("/config", async (_req: Request, res: Response) => {
+// 1. استرجاع إعدادات وقنوات التفعيل للعميل (بما في ذلك حالة تفعيل التحقق للمنصة أو المتجر المستقل)
+router.get("/config", async (req: Request, res: Response) => {
   try {
-    const overview = await smsGatewayService.getGatewayOverview();
-    const { whatsappService } = await import("../services/whatsapp.service.js");
+    const rawBranch = (req.query.branchId || req.query.branch || req.query.slug || "").toString().trim();
+    let targetBranchId: string | null = null;
+    if (rawBranch && rawBranch.toUpperCase() !== "GLOBAL") {
+      const b = await prisma.branch.findFirst({
+        where: {
+          OR: [
+            { id: rawBranch },
+            { slug: { equals: rawBranch, mode: "insensitive" } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (b) targetBranchId = b.id;
+    }
+
+    const [overview, { whatsappService }, { resolveEffectiveCustomerVerification }] = await Promise.all([
+      smsGatewayService.getGatewayOverview(),
+      import("../services/whatsapp.service.js"),
+      import("../services/settings.service.js"),
+    ]);
+
+    const verificationPolicy = await resolveEffectiveCustomerVerification(targetBranchId);
     let isWhatsAppOnline = false;
     try {
-      const statuses = await whatsappService.getAllAccountsStatus();
-      isWhatsAppOnline = statuses.some((s: any) => s.isConnected && s.isActive && (s.sendOtp || s.isDefault));
+      isWhatsAppOnline = whatsappService.hasConnectedOtpSession(targetBranchId);
     } catch {
       isWhatsAppOnline = false;
     }
@@ -49,6 +69,9 @@ router.get("/config", async (_req: Request, res: Response) => {
       channelMode: overview.channelMode,
       isSmsGatewayOnline: overview.device.isOnline,
       isWhatsAppOnline,
+      requireVerificationOnSignup: verificationPolicy.effectiveRequired,
+      globalVerificationEnabled: verificationPolicy.globalEnabled,
+      branchVerificationOverride: verificationPolicy.branchOverride,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || "حدث خطأ أثناء جلب إعدادات قنوات التفعيل" });
