@@ -70,6 +70,7 @@ model Branch {
   cashbackEnabled            Boolean               @default(false) // تشغيل أو إيقاف الكاش باك الخاص بالفرع
   cashbackPercentage         Float                 @default(5.0)   // نسبة الكاش باك المئوية للفرع (مثال: 5% أو 10%)
   requireCustomerVerification Boolean?             // null = اتباع إعداد المنصة العام | true = تفعيل التحقق للمتجر | false = إيقاف التحقق للمتجر
+  storeDisplayMode            String                @default("RESTAURANT") // "RESTAURANT" | "MARKET"
   settingsPassword           String?               // رمز أو كلمة مرور قفل لوحة تحكم وإعدادات الفرع (يحددها الأدمن)
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
@@ -120,17 +121,22 @@ model BranchPaymentConfig {
 }
 
 model MenuCategory {
-  id               String     @id @default(uuid())
+  id               String         @id @default(uuid())
   branchId         String
-  branch           Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch           Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  parentId         String?
+  parent           MenuCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  subCategories    MenuCategory[] @relation("CategoryHierarchy")
   name             String
-  displayOrder     Int        @default(0)
-  isAvailable      Boolean    @default(true)
-  unavailableUntil DateTime?  // موعد إعادة التفعيل التلقائي في حال الإيقاف المؤقت للقسم
-  isDealsCategory  Boolean    @default(false) // تمييز القسم كقسم خاص بالعروض والتخفيضات
+  imageUrl         String?        // صورة كارت القسم لواجهة السوبر ماركت
+  displayOrder     Int            @default(0)
+  isAvailable      Boolean        @default(true)
+  unavailableUntil DateTime?      // موعد إعادة التفعيل التلقائي في حال الإيقاف المؤقت للقسم
+  isDealsCategory  Boolean        @default(false) // تمييز القسم كقسم خاص بالعروض والتخفيضات
   items            MenuItem[]
 
   @@index([branchId])
+  @@index([parentId])
   @@index([displayOrder])
   @@index([isAvailable])
 }

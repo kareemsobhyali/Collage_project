@@ -1777,22 +1777,45 @@ export const api = {
     return data;
   },
 
-  async createBranchCategory(name: string, displayOrder = 0, isDealsCategory = false) {
+  async createBranchCategory(
+    name: string,
+    displayOrder = 0,
+    isDealsCategory = false,
+    extra?: { parentId?: string | null; imageUrl?: string | null }
+  ) {
     const res = await fetch(`${API_BASE_URL}/branch/categories`, {
       method: 'POST',
       headers: getBranchHeaders(),
-      body: JSON.stringify({ name, displayOrder, isDealsCategory }),
+      body: JSON.stringify({
+        name,
+        displayOrder,
+        isDealsCategory,
+        parentId: extra?.parentId ?? null,
+        imageUrl: extra?.imageUrl ?? null,
+      }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'فشل إنشاء القسم');
     return data;
   },
 
-  async updateBranchCategory(id: string, name: string, displayOrder: number, isDealsCategory?: boolean) {
+  async updateBranchCategory(
+    id: string,
+    name: string,
+    displayOrder: number,
+    isDealsCategory?: boolean,
+    extra?: { parentId?: string | null; imageUrl?: string | null }
+  ) {
     const res = await fetch(`${API_BASE_URL}/branch/categories/${id}`, {
       method: 'PUT',
       headers: getBranchHeaders(),
-      body: JSON.stringify({ name, displayOrder, isDealsCategory }),
+      body: JSON.stringify({
+        name,
+        displayOrder,
+        isDealsCategory,
+        ...(extra?.parentId !== undefined ? { parentId: extra.parentId } : {}),
+        ...(extra?.imageUrl !== undefined ? { imageUrl: extra.imageUrl } : {}),
+      }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'فشل تحديث القسم');

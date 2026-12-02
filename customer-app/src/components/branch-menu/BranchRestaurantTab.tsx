@@ -40,6 +40,7 @@ import { getItemFallbackImage } from '../../utils/foodImages';
 import { SmartRecommenderModal } from '../SmartRecommenderModal';
 
 import { CategoryCarousel } from './CategoryCarousel';
+import { MarketStorefrontView } from './MarketStorefrontView';
 
 const DAY_NAMES_AR: Record<string, string> = {
   SUN: 'الأحد',
@@ -91,6 +92,7 @@ export const BranchRestaurantTab: React.FC<any> = ({
   avgRating,
   ratingsCount,
 }) => {
+  const isMarketMode = branch?.storeDisplayMode === 'MARKET';
   return (
     <>
       {branchTab === 'RESTAURANT' && (
@@ -248,8 +250,8 @@ export const BranchRestaurantTab: React.FC<any> = ({
               </div>
             )}
 
-            {/* الصف 4: أقسام المنيو السلسة (Category Tabs Pills) */}
-            {nonEmptyCategories.length > 0 && (
+            {/* الصف 4: أقسام المنيو السلسة (Category Tabs Pills) - تظهر في واجهة المطعم فقط */}
+            {!isMarketMode && nonEmptyCategories.length > 0 && (
               <div
                 ref={categoryPillsRef}
                 className="flex items-center gap-1.5 overflow-x-auto pt-3 border-t border-slate-100 no-scrollbar select-none"
@@ -412,8 +414,19 @@ export const BranchRestaurantTab: React.FC<any> = ({
             </div>
           )}
 
-          {/* أقسام المنيو وقوائم الأصناف والوجبات */}
-          {displayedCategories.length === 0 ? (
+          {/* أقسام المنيو وقوائم الأصناف والوجبات أو واجهة السوبر ماركت */}
+          {isMarketMode ? (
+            <MarketStorefrontView
+              branch={branch}
+              categories={categories}
+              isBranchOpen={isBranchOpen}
+              isOutOfDeliveryZone={isOutOfDeliveryZone}
+              favItemIds={favItemIds}
+              favoriteItemsInBranch={favoriteItemsInBranch}
+              onToggleFavItem={handleToggleFavItem}
+              onItemClick={handleItemSelection}
+            />
+          ) : displayedCategories.length === 0 ? (
             <div className="bg-white rounded-3xl p-10 text-center text-slate-400 border border-slate-200 shadow-sm">
               <UtensilsCrossed className="w-12 h-12 mx-auto mb-2 opacity-30 text-indigo-600" />
               <h4 className="text-sm font-bold text-slate-700">لا توجد أصناف متاحة حالياً في هذا القسم</h4>

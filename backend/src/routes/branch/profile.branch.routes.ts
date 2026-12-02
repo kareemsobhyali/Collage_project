@@ -4,6 +4,7 @@ import { exec } from "child_process";
 import prisma from "../../prisma.js";
 import { generateToken, authenticateBranch, authenticateBranchManager, AuthRequest } from "../../middleware/auth.js";
 import { notifyBranchStatusChanged } from "../../sockets/socketManager.js";
+import { normalizeStoreDisplayMode } from "../../services/menuHierarchy.helpers.js";
 
 const router = Router();
 
@@ -284,6 +285,7 @@ router.put("/details", authenticateBranchManager, async (req: AuthRequest, res: 
       spinWheelPrizes,
       cashbackEnabled,
       cashbackPercentage,
+      storeDisplayMode,
     } = req.body;
 
     if (!name || !name.trim()) {
@@ -324,6 +326,7 @@ router.put("/details", authenticateBranchManager, async (req: AuthRequest, res: 
         spinWheelPrizes: spinWheelPrizes !== undefined ? (typeof spinWheelPrizes === 'string' ? spinWheelPrizes : JSON.stringify(spinWheelPrizes)) : undefined,
         cashbackEnabled: cashbackEnabled !== undefined ? Boolean(cashbackEnabled) : undefined,
         cashbackPercentage: cashbackPercentage !== undefined ? Math.max(0, Math.min(100, parseFloat(cashbackPercentage) || 0)) : undefined,
+        storeDisplayMode: storeDisplayMode !== undefined ? normalizeStoreDisplayMode(storeDisplayMode) : undefined,
       },
       include: { paymentConfig: true, deliveryZones: true },
     });

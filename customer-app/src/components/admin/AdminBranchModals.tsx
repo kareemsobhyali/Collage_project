@@ -164,6 +164,8 @@ export const AdminBranchModals: React.FC<any> = ({
   setNewSettingsPassword,
   newVerificationMode,
   setNewVerificationMode,
+  newStoreDisplayMode,
+  setNewStoreDisplayMode,
   editName,
   setEditName,
   editPosUsername,
@@ -177,6 +179,8 @@ export const AdminBranchModals: React.FC<any> = ({
   editSettingsPassword,
   editVerificationMode,
   setEditVerificationMode,
+  editStoreDisplayMode,
+  setEditStoreDisplayMode,
   globalVerificationEnabled,
   setEditSettingsPassword,
   editCashbackEnabled,
@@ -562,6 +566,40 @@ export const AdminBranchModals: React.FC<any> = ({
                     placeholder="مثال: 1234 لمنع الكاشير من تغيير بيانات الفرع"
                     className="w-full px-3 py-2 bg-white border border-amber-200 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-amber-500 font-mono"
                   />
+                </div>
+              </div>
+
+              {/* نمط واجهة العرض للعملاء (مطعم / سوبر ماركت) */}
+              <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-2">
+                <div>
+                  <span className="text-xs font-black text-indigo-950 block">
+                    نمط واجهة العرض للعملاء (نوع المتجر):
+                  </span>
+                  <span className="text-[10px] text-slate-600 block mt-0.5">
+                    اختر طريقة عرض الأقسام والأصناف داخل تطبيق العميل
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { key: 'RESTAURANT', title: '🍔 واجهة مطعم', desc: 'شريط أقسام ومنتجات أفقية' },
+                    { key: 'MARKET', title: '🛒 واجهة سوبر ماركت', desc: 'أقسام كروت + أقسام فرعية ومنتجات' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setNewStoreDisplayMode?.(opt.key)}
+                      className={`p-2.5 rounded-xl text-right border transition-all cursor-pointer ${
+                        (newStoreDisplayMode || 'RESTAURANT') === opt.key
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                      }`}
+                    >
+                      <div className="text-[11px] font-black">{opt.title}</div>
+                      <div className={`text-[10px] mt-0.5 ${(newStoreDisplayMode || 'RESTAURANT') === opt.key ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        {opt.desc}
+                      </div>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1670,6 +1708,40 @@ export const AdminBranchModals: React.FC<any> = ({
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* نمط واجهة العرض للعملاء (مطعم / سوبر ماركت) */}
+              <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-2">
+                <div>
+                  <span className="text-xs font-black text-indigo-950 block">
+                    نمط واجهة العرض للعملاء (نوع المتجر):
+                  </span>
+                  <span className="text-[10px] text-slate-600 block mt-0.5">
+                    في وضع السوبر ماركت تظهر الأقسام ككروت، وعند فتح القسم تظهر أقسامه الفرعية ومنتجاته.
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { key: 'RESTAURANT', title: '🍔 واجهة مطعم', desc: 'عرض المنيو التقليدي للمطاعم' },
+                    { key: 'MARKET', title: '🛒 واجهة سوبر ماركت', desc: 'كروت أقسام رئيسية وفرعية' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setEditStoreDisplayMode?.(opt.key)}
+                      className={`p-2.5 rounded-xl text-right border transition-all cursor-pointer ${
+                        (editStoreDisplayMode || 'RESTAURANT') === opt.key
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                      }`}
+                    >
+                      <div className="text-[11px] font-black">{opt.title}</div>
+                      <div className={`text-[10px] mt-0.5 ${(editStoreDisplayMode || 'RESTAURANT') === opt.key ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        {opt.desc}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* التحكم المنفصل في تفعيل حسابات العملاء عبر الواتساب لهذا المتجر */}

@@ -9,7 +9,11 @@ import {
   Check,
   Users,
   ShieldCheck,
+  FolderTree,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-react';
+import { getFullImageUrl } from '../../services/api';
 
 interface BranchPortalModalsProps {
   // 0. Custom Addon Proposal Modal
@@ -62,6 +66,22 @@ interface BranchPortalModalsProps {
   setItemOriginalPrice: (val: string) => void;
   savingItem: boolean;
   onSaveItemSubmit: (e: React.FormEvent) => void;
+  // 3.5 Add / Edit Category Modal
+  showAddCategoryModal: boolean;
+  setShowAddCategoryModal: (val: boolean) => void;
+  editingCategory: any;
+  newCategoryName: string;
+  setNewCategoryName: (val: string) => void;
+  newCategoryParentId: string;
+  setNewCategoryParentId: (val: string) => void;
+  newCategoryImageUrl: string;
+  setNewCategoryImageUrl: (val: string) => void;
+  uploadingCategoryImage: boolean;
+  onUploadCategoryImage: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  newCategoryIsDeals: boolean;
+  setNewCategoryIsDeals: (val: boolean) => void;
+  savingCategory: boolean;
+  onSaveCategorySubmit: (e: React.FormEvent) => void;
   // 4. Order Details Modal
   selectedOrderDetails: any;
   setSelectedOrderDetails: (order: any) => void;
@@ -156,6 +176,21 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
   setItemOriginalPrice,
   savingItem,
   onSaveItemSubmit,
+  showAddCategoryModal,
+  setShowAddCategoryModal,
+  editingCategory,
+  newCategoryName,
+  setNewCategoryName,
+  newCategoryParentId,
+  setNewCategoryParentId,
+  newCategoryImageUrl,
+  setNewCategoryImageUrl,
+  uploadingCategoryImage,
+  onUploadCategoryImage,
+  newCategoryIsDeals,
+  setNewCategoryIsDeals,
+  savingCategory,
+  onSaveCategorySubmit,
   selectedOrderDetails,
   setSelectedOrderDetails,
   showDealModal,
@@ -527,11 +562,16 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
                   >
                     <option value="">اختر القسم...</option>
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
+                    {categories.map((cat) => {
+                      const parentCat = cat.parentId
+                        ? categories.find((c) => c.id === cat.parentId)
+                        : null;
+                      return (
+                        <option key={cat.id} value={cat.id}>
+                          {parentCat ? `${parentCat.name} ← ${cat.name}` : cat.name}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -619,6 +659,169 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
                 type="button"
                 onClick={() => setShowItemModal(false)}
                 className="py-2.5 px-4 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 3.5 Add / Edit Category Modal (Main & Subcategories) */}
+      {showAddCategoryModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={onSaveCategorySubmit}
+            className="bg-white w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto"
+            dir="rtl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                <FolderTree className="w-4 h-4 text-indigo-600" />
+                <span>{editingCategory ? `تعديل قسم "${editingCategory.name}"` : 'إضافة قسم جديد'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddCategoryModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">اسم القسم *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="مثال: ألبان وأجبان، مشروبات باردة، مجمدات..."
+                  value={newCategoryName}
+                  onChange={(e: any) => setNewCategoryName(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-bold"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  تصنيف القسم (رئيسي أم فرعي)
+                </label>
+                {(() => {
+                  const hasChildren = Boolean(
+                    editingCategory && categories.some((c) => c.parentId === editingCategory.id)
+                  );
+                  const eligibleParents = categories.filter(
+                    (c) => !c.parentId && c.id !== editingCategory?.id
+                  );
+                  return (
+                    <>
+                      <select
+                        value={newCategoryParentId}
+                        disabled={hasChildren}
+                        onChange={(e: any) => setNewCategoryParentId(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-900 font-bold disabled:opacity-60"
+                      >
+                        <option value="">قسم رئيسي (يظهر ككارت في الصفحة الرئيسية للمتجر)</option>
+                        {eligibleParents.map((pCat) => (
+                          <option key={pCat.id} value={pCat.id}>
+                            قسم فرعي داخل: {pCat.name}
+                          </option>
+                        ))}
+                      </select>
+                      {hasChildren && (
+                        <p className="text-[10px] text-amber-700 font-bold mt-1">
+                          هذا القسم يحتوي بالفعل على أقسام فرعية، لذلك لا يمكن تحويله لقسم فرعي.
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+
+              {/* Category Card Image */}
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {newCategoryImageUrl ? (
+                      <img
+                        src={getFullImageUrl(newCategoryImageUrl)}
+                        alt="صورة القسم"
+                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                        <ImageIcon className="w-5 h-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <span className="font-black text-slate-800 block">صورة كارت القسم (للسوبر ماركت)</span>
+                      <span className="text-[10px] text-slate-500 block">
+                        تظهر على الكارت في واجهة السوبر ماركت (اختياري)
+                      </span>
+                    </div>
+                  </div>
+                  <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-black shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingCategoryImage ? 'جاري الرفع...' : 'رفع صورة'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingCategoryImage}
+                      onChange={onUploadCategoryImage}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="أو ضع رابط الصورة مباشرة https://..."
+                    value={newCategoryImageUrl}
+                    onChange={(e: any) => setNewCategoryImageUrl(e.target.value)}
+                    className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-[11px] font-mono text-slate-800"
+                    dir="ltr"
+                  />
+                  {newCategoryImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setNewCategoryImageUrl('')}
+                      className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      مسح
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between p-3 bg-amber-50/70 rounded-2xl border border-amber-200 cursor-pointer">
+                <div>
+                  <span className="font-black text-slate-900 block">🏷️ تصنيف كقسم عروض وتخفيضات</span>
+                  <span className="text-[10px] text-slate-500 block">
+                    تمييز أصناف هذا القسم ضمن العروض والتخفيضات
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={newCategoryIsDeals}
+                  onChange={(e: any) => setNewCategoryIsDeals(e.target.checked)}
+                  className="w-4 h-4 text-amber-600 rounded"
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="submit"
+                disabled={savingCategory || uploadingCategoryImage}
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {savingCategory ? 'جاري الحفظ...' : editingCategory ? 'حفظ تعديلات القسم' : 'إضافة القسم'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAddCategoryModal(false)}
+                className="py-2.5 px-4 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
               >
                 إلغاء
               </button>

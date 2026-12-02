@@ -163,6 +163,10 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryIsDeals, setNewCategoryIsDeals] = useState(false);
+  const [newCategoryParentId, setNewCategoryParentId] = useState('');
+  const [newCategoryImageUrl, setNewCategoryImageUrl] = useState('');
+  const [uploadingCategoryImage, setUploadingCategoryImage] = useState(false);
+  const [savingCategory, setSavingCategory] = useState(false);
   const [editingCategory, setEditingCategory] = useState<any | null>(null);
 
   // Item Form Modal
@@ -227,6 +231,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [editPhone, setEditPhone] = useState('');
   const [editAddress, setEditAddress] = useState('');
   const [editCuisine, setEditCuisine] = useState('');
+  const [editStoreDisplayMode, setEditStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
   const [editDeliveryFee, setEditDeliveryFee] = useState('10');
   const [editMinOrder, setEditMinOrder] = useState('0');
   const [editPickupEnabled, setEditPickupEnabled] = useState(true);
@@ -288,6 +293,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         setEditPhone(b.phone || '');
         setEditAddress(b.address || '');
         setEditCuisine(b.cuisine || '');
+        setEditStoreDisplayMode(b.storeDisplayMode === 'MARKET' ? 'MARKET' : 'RESTAURANT');
         setEditDeliveryFee(String(b.deliveryFee ?? 10));
         setEditMinOrder(String(b.minOrderPrice ?? 0));
         setEditPickupEnabled(b.pickupEnabled !== false);
@@ -890,6 +896,92 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
     }
   };
 
+  const handleUploadCategoryImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setUploadingCategoryImage(true);
+      const res = await api.uploadImage(file);
+      if (res?.url) {
+        setNewCategoryImageUrl(res.url);
+      }
+    } catch (err: any) {
+      alert(err?.message || 'فشل رفع صورة القسم');
+    } finally {
+      setUploadingCategoryImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleOpenAddCategory = (defaultParentId = '') => {
+    setEditingCategory(null);
+    setNewCategoryName('');
+    setNewCategoryParentId(defaultParentId || '');
+    setNewCategoryImageUrl('');
+    setNewCategoryIsDeals(false);
+    setShowAddCategoryModal(true);
+  };
+
+  const handleOpenEditCategory = (cat: any) => {
+    setEditingCategory(cat);
+    setNewCategoryName(cat.name || '');
+    setNewCategoryParentId(cat.parentId || '');
+    setNewCategoryImageUrl(cat.imageUrl || '');
+    setNewCategoryIsDeals(Boolean(cat.isDealsCategory));
+    setShowAddCategoryModal(true);
+  };
+
+  const handleSaveCategorySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategoryName.trim()) {
+      alert('يرجى كتابة اسم القسم أولاً');
+      return;
+    }
+    try {
+      setSavingCategory(true);
+      const extraPayload = {
+        parentId: newCategoryParentId ? newCategoryParentId : null,
+        imageUrl: newCategoryImageUrl.trim() ? newCategoryImageUrl.trim() : null,
+      };
+      if (editingCategory) {
+        await api.updateBranchCategory(
+          editingCategory.id,
+          newCategoryName.trim(),
+          editingCategory.displayOrder ?? 0,
+          newCategoryIsDeals,
+          extraPayload
+        );
+      } else {
+        await api.createBranchCategory(
+          newCategoryName.trim(),
+          0,
+          newCategoryIsDeals,
+          extraPayload
+        );
+      }
+      setShowAddCategoryModal(false);
+      setEditingCategory(null);
+      await loadBranchData();
+    } catch (err: any) {
+      alert(err?.message || 'فشل حفظ القسم');
+    } finally {
+      setSavingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: any) => {
+    if (!window.confirm(`هل أنت متأكد من حذف قسم "${cat.name}" وكافة أصنافه؟`)) return;
+    try {
+      await api.deleteBranchCategory(cat.id);
+      if (selectedCategoryFilter === cat.id) {
+        setSelectedCategoryFilter('ALL');
+      }
+      await loadBranchData();
+    } catch (err: any) {
+      alert(err?.message || 'فشل حذف القسم');
+    }
+  };
+
   // Save Branch Profile & Payment Settings
   const handleSaveBranchSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -903,6 +995,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
           phone: editPhone.trim(),
           address: editAddress.trim(),
           cuisine: editCuisine.trim(),
+          storeDisplayMode: editStoreDisplayMode,
           deliveryFee: parseFloat(editDeliveryFee) || 0,
           minOrderPrice: parseFloat(editMinOrder) || 0,
           pickupEnabled: editPickupEnabled,
@@ -1243,15 +1336,13 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         {(activeTab === 'MENU' || activeTab === 'MODIFIERS') && (
           <BranchMenuAndModifiersTab
             activeTab={activeTab}
+            storeDisplayMode={editStoreDisplayMode}
             categories={categories}
             selectedCategoryFilter={selectedCategoryFilter}
             setSelectedCategoryFilter={setSelectedCategoryFilter}
-            onOpenAddCategory={() => {
-              setEditingCategory(null);
-              setNewCategoryName('');
-              setNewCategoryIsDeals(false);
-              setShowAddCategoryModal(true);
-            }}
+            onOpenAddCategory={handleOpenAddCategory}
+            onOpenEditCategory={handleOpenEditCategory}
+            onDeleteCategory={handleDeleteCategory}
             onOpenAddItem={() => {
               setEditingItem(null);
               setItemName('');
@@ -1365,6 +1456,8 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             setEditAddress={setEditAddress}
             editCuisine={editCuisine}
             setEditCuisine={setEditCuisine}
+            editStoreDisplayMode={editStoreDisplayMode}
+            setEditStoreDisplayMode={setEditStoreDisplayMode}
             editOpeningTime={editOpeningTime}
             setEditOpeningTime={setEditOpeningTime}
             editClosingTime={editClosingTime}
@@ -1451,6 +1544,21 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         setItemOriginalPrice={setItemOriginalPrice}
         savingItem={savingItem}
         onSaveItemSubmit={handleSaveItemSubmit}
+        showAddCategoryModal={showAddCategoryModal}
+        setShowAddCategoryModal={setShowAddCategoryModal}
+        editingCategory={editingCategory}
+        newCategoryName={newCategoryName}
+        setNewCategoryName={setNewCategoryName}
+        newCategoryParentId={newCategoryParentId}
+        setNewCategoryParentId={setNewCategoryParentId}
+        newCategoryImageUrl={newCategoryImageUrl}
+        setNewCategoryImageUrl={setNewCategoryImageUrl}
+        uploadingCategoryImage={uploadingCategoryImage}
+        onUploadCategoryImage={handleUploadCategoryImage}
+        newCategoryIsDeals={newCategoryIsDeals}
+        setNewCategoryIsDeals={setNewCategoryIsDeals}
+        savingCategory={savingCategory}
+        onSaveCategorySubmit={handleSaveCategorySubmit}
         selectedOrderDetails={selectedOrderDetails}
         setSelectedOrderDetails={setSelectedOrderDetails}
         showDealModal={showDealModal}

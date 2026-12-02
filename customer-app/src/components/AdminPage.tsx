@@ -738,6 +738,7 @@ export const AdminPage: React.FC = () => {
   const [newManagerPassword, setNewManagerPassword] = useState('');
   const [newSettingsPassword, setNewSettingsPassword] = useState('');
   const [newVerificationMode, setNewVerificationMode] = useState<'INHERIT' | 'ENABLED' | 'DISABLED'>('INHERIT');
+  const [newStoreDisplayMode, setNewStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
 
   // Edit Branch Form
   const [editName, setEditName] = useState('');
@@ -747,6 +748,7 @@ export const AdminPage: React.FC = () => {
   const [editManagerPassword, setEditManagerPassword] = useState('');
   const [editSettingsPassword, setEditSettingsPassword] = useState('');
   const [editVerificationMode, setEditVerificationMode] = useState<'INHERIT' | 'ENABLED' | 'DISABLED'>('INHERIT');
+  const [editStoreDisplayMode, setEditStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
   const [editCashbackEnabled, setEditCashbackEnabled] = useState(false);
   const [editCashbackPercentage, setEditCashbackPercentage] = useState('5');
   const [editSlug, setEditSlug] = useState('');
@@ -2988,6 +2990,7 @@ export const AdminPage: React.FC = () => {
               : newVerificationMode === 'DISABLED'
               ? false
               : null,
+          storeDisplayMode: newStoreDisplayMode,
         }),
       });
       const data = await res.json();
@@ -3006,6 +3009,7 @@ export const AdminPage: React.FC = () => {
       setNewManagerPassword('');
       setNewSettingsPassword('');
       setNewVerificationMode('INHERIT');
+      setNewStoreDisplayMode('RESTAURANT');
       setShowAddBranchModal(false);
       fetchDashboardData();
     } catch (err: any) {
@@ -3274,6 +3278,7 @@ export const AdminPage: React.FC = () => {
         ? 'DISABLED'
         : 'INHERIT'
     );
+    setEditStoreDisplayMode(branch.storeDisplayMode === 'MARKET' ? 'MARKET' : 'RESTAURANT');
     setEditCashbackEnabled(branch.cashbackEnabled ?? false);
     setEditCashbackPercentage(String(branch.cashbackPercentage ?? 5));
   };
@@ -3318,6 +3323,7 @@ export const AdminPage: React.FC = () => {
               : editVerificationMode === 'DISABLED'
               ? false
               : null,
+          storeDisplayMode: editStoreDisplayMode,
           operationalStatus: editOperationalStatus,
           cashbackEnabled: editCashbackEnabled,
           cashbackPercentage: parseFloat(editCashbackPercentage) || 0,
@@ -3999,6 +4005,8 @@ export const AdminPage: React.FC = () => {
         setNewSettingsPassword={setNewSettingsPassword}
         newVerificationMode={newVerificationMode}
         setNewVerificationMode={setNewVerificationMode}
+        newStoreDisplayMode={newStoreDisplayMode}
+        setNewStoreDisplayMode={setNewStoreDisplayMode}
         editName={editName}
         setEditName={setEditName}
         editPosUsername={editPosUsername}
@@ -4012,6 +4020,8 @@ export const AdminPage: React.FC = () => {
         editSettingsPassword={editSettingsPassword}
         editVerificationMode={editVerificationMode}
         setEditVerificationMode={setEditVerificationMode}
+        editStoreDisplayMode={editStoreDisplayMode}
+        setEditStoreDisplayMode={setEditStoreDisplayMode}
         globalVerificationEnabled={verificationSettings.requireVerificationOnSignup}
         setEditSettingsPassword={setEditSettingsPassword}
         editCashbackEnabled={editCashbackEnabled}

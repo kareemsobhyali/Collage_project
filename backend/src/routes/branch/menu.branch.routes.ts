@@ -3,6 +3,7 @@ import prisma from "../../prisma.js";
 import { authenticateBranch, AuthRequest } from "../../middleware/auth.js";
 import { notifyBranchMenuChanged, notifyMenuItemAvailabilityChanged } from "../../sockets/socketManager.js";
 import { importBulkMenu } from "../../services/menuImport.service.js";
+import { validateCategoryParentAssignment } from "../../services/menuHierarchy.helpers.js";
 
 const router = Router();
 
@@ -151,9 +152,19 @@ router.put("/menu/reorder", async (req: AuthRequest, res: Response) => {
 router.post("/categories", async (req: AuthRequest, res: Response) => {
   try {
     const branchId = req.branch!.branchId;
-    const { name, displayOrder, isDealsCategory } = req.body;
+    const { name, displayOrder, isDealsCategory, parentId, imageUrl } = req.body;
     if (!name) {
       res.status(400).json({ error: "اسم القسم مطلوب" });
+      return;
+    }
+
+    const branchCategories = await prisma.menuCategory.findMany({
+      where: { branchId },
+      select: { id: true, parentId: true },
+    });
+    const parentCheck = validateCategoryParentAssignment(null, parentId, branchCategories);
+    if (!parentCheck.valid) {
+      res.status(400).json({ error: parentCheck.error || "القسم الرئيسي غير صالح" });
       return;
     }
 
@@ -172,6 +183,8 @@ router.post("/categories", async (req: AuthRequest, res: Response) => {
     const category = await prisma.menuCategory.create({
       data: {
         branchId,
+        parentId: parentCheck.normalizedParentId,
+        imageUrl: imageUrl ? String(imageUrl).trim() : null,
         name: trimmedName,
         displayOrder: finalOrder,
         isDealsCategory: isDealsCategory !== undefined ? Boolean(isDealsCategory) : /عروض|عرض/i.test(trimmedName),
@@ -190,7 +203,7 @@ router.post("/categories", async (req: AuthRequest, res: Response) => {
 router.put("/categories/:id", async (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id as string;
-    const { name, displayOrder, isAvailable, isDealsCategory } = req.body;
+    const { name, displayOrder, isAvailable, isDealsCategory, parentId, imageUrl } = req.body;
     const branchId = req.branch!.branchId;
 
     const existing = await prisma.menuCategory.findFirst({
@@ -201,6 +214,20 @@ router.put("/categories/:id", async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    let normalizedParentId: string | null | undefined = undefined;
+    if (parentId !== undefined) {
+      const branchCategories = await prisma.menuCategory.findMany({
+        where: { branchId },
+        select: { id: true, parentId: true },
+      });
+      const parentCheck = validateCategoryParentAssignment(id, parentId, branchCategories);
+      if (!parentCheck.valid) {
+        res.status(400).json({ error: parentCheck.error || "القسم الرئيسي غير صالح" });
+        return;
+      }
+      normalizedParentId = parentCheck.normalizedParentId;
+    }
+
     const updated = await prisma.menuCategory.update({
       where: { id },
       data: {
@@ -208,6 +235,8 @@ router.put("/categories/:id", async (req: AuthRequest, res: Response) => {
         displayOrder: displayOrder !== undefined ? parseInt(displayOrder) : undefined,
         isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : undefined,
         isDealsCategory: isDealsCategory !== undefined ? Boolean(isDealsCategory) : (name ? /عروض|عرض/i.test(name.trim()) : undefined),
+        ...(normalizedParentId !== undefined ? { parentId: normalizedParentId } : {}),
+        ...(imageUrl !== undefined ? { imageUrl: imageUrl ? String(imageUrl).trim() : null } : {}),
       },
     });
 
@@ -249,6 +278,12 @@ router.delete("/categories/:id", async (req: AuthRequest, res: Response) => {
         data: { menuItemId: null },
       });
     }
+
+    // فك ارتباط أي أقسام فرعية تابعة لهذا القسم لتصبح أقساماً مستقلة قبل الحذف
+    await prisma.menuCategory.updateMany({
+      where: { branchId, parentId: id },
+      data: { parentId: null },
+    });
 
     await prisma.menuCategory.delete({
       where: { id },

@@ -50,6 +50,8 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
   const [editingCategory, setEditingCategory] = useState<any | null>(null);
   const [categoryName, setCategoryName] = useState('');
   const [categoryIsDeals, setCategoryIsDeals] = useState(false);
+  const [categoryParentId, setCategoryParentId] = useState('');
+  const [categoryImageUrl, setCategoryImageUrl] = useState('');
   
   // Item Form Modal
   const [showItemModal, setShowItemModal] = useState(false);
@@ -320,6 +322,8 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
     setEditingCategory(cat);
     setCategoryName(cat.name || '');
     setCategoryIsDeals(Boolean(cat.isDealsCategory));
+    setCategoryParentId(cat.parentId || '');
+    setCategoryImageUrl(cat.imageUrl || '');
     setShowCategoryModal(true);
   };
 
@@ -331,16 +335,28 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
       return;
     }
     try {
+      const extraPayload = {
+        parentId: categoryParentId ? categoryParentId : null,
+        imageUrl: categoryImageUrl.trim() ? categoryImageUrl.trim() : null,
+      };
       if (editingCategory) {
-        await api.updateCategory(editingCategory.id, categoryName.trim(), editingCategory.displayOrder ?? 0, categoryIsDeals);
-        toast.success('تم تعديل اسم القسم بنجاح');
+        await api.updateCategory(
+          editingCategory.id,
+          categoryName.trim(),
+          editingCategory.displayOrder ?? 0,
+          categoryIsDeals,
+          extraPayload
+        );
+        toast.success('تم تعديل القسم بنجاح');
       } else {
-        await api.createCategory(categoryName.trim(), 0, categoryIsDeals);
+        await api.createCategory(categoryName.trim(), 0, categoryIsDeals, extraPayload);
         toast.success('تمت إضافة قسم المنيو بنجاح');
       }
       setEditingCategory(null);
       setCategoryName('');
       setCategoryIsDeals(false);
+      setCategoryParentId('');
+      setCategoryImageUrl('');
       setShowCategoryModal(false);
       onRefresh();
     } catch (err: any) {
@@ -1120,6 +1136,36 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all"
                   required
                   autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">نوع القسم (رئيسي أو فرعي)</label>
+                <select
+                  value={categoryParentId}
+                  onChange={e => setCategoryParentId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all"
+                >
+                  <option value="">قسم رئيسي (يظهر ككارت في واجهة السوبر ماركت)</option>
+                  {categories
+                    .filter((c) => !c.parentId && c.id !== editingCategory?.id)
+                    .map((pCat) => (
+                      <option key={pCat.id} value={pCat.id}>
+                        قسم فرعي تحت: {pCat.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">رابط صورة كارت القسم (اختياري)</label>
+                <input
+                  type="text"
+                  placeholder="https://... أو /uploads/..."
+                  value={categoryImageUrl}
+                  onChange={e => setCategoryImageUrl(e.target.value)}
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all"
+                  dir="ltr"
                 />
               </div>
 

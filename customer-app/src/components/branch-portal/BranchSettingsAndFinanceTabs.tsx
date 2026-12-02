@@ -23,6 +23,8 @@ interface BranchSettingsAndFinanceTabsProps {
   setEditAddress: (val: string) => void;
   editCuisine: string;
   setEditCuisine: (val: string) => void;
+  editStoreDisplayMode: 'RESTAURANT' | 'MARKET';
+  setEditStoreDisplayMode: (val: 'RESTAURANT' | 'MARKET') => void;
   editOpeningTime: string;
   setEditOpeningTime: (val: string) => void;
   editClosingTime: string;
@@ -69,6 +71,8 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
   setEditAddress,
   editCuisine,
   setEditCuisine,
+  editStoreDisplayMode,
+  setEditStoreDisplayMode,
   editOpeningTime,
   setEditOpeningTime,
   editClosingTime,
@@ -157,9 +161,53 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
                 type="text"
                 value={editCuisine}
                 onChange={(e) => setEditCuisine(e.target.value)}
-                placeholder="مثلاً: وافل وكريب وحلويات"
+                placeholder="مثلاً: وافل وكريب وحلويات أو سوبر ماركت وبقالة"
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900"
               />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <div>
+              <span className="text-xs font-black text-slate-800 block">
+                نمط واجهة العرض للعملاء (نوع المتجر):
+              </span>
+              <span className="text-[11px] text-slate-500 block mt-0.5">
+                اختر كيف تظهر الأقسام والمنتجات لعملائك؛ وضع السوبر ماركت يعرض الأقسام الرئيسية ككروت وبداخلها الأقسام الفرعية والمنتجات.
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                {
+                  key: 'RESTAURANT' as const,
+                  title: '🍔 واجهة مطعم',
+                  desc: 'شريط أقسام سريع وعرض الوجبات بشكل أفقي للمطاعم والكافيهات',
+                },
+                {
+                  key: 'MARKET' as const,
+                  title: '🛒 واجهة سوبر ماركت',
+                  desc: 'عرض الأقسام الرئيسية ككروت وعند الدخول يظهر بداخلها الأقسام الفرعية والأصناف',
+                },
+              ].map((modeOpt) => {
+                const isSelected = editStoreDisplayMode === modeOpt.key;
+                return (
+                  <button
+                    key={modeOpt.key}
+                    type="button"
+                    onClick={() => setEditStoreDisplayMode(modeOpt.key)}
+                    className={`p-3 rounded-2xl border-2 text-right transition-all cursor-pointer ${
+                      isSelected
+                        ? 'border-purple-600 bg-purple-50/70 shadow-xs'
+                        : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-black text-slate-900">{modeOpt.title}</div>
+                    <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                      {modeOpt.desc}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

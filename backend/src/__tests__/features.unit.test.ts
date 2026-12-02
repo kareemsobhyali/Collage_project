@@ -39,6 +39,11 @@ import {
   selectWhatsAppSessionForMessage,
   WhatsAppRoutingSession,
 } from "../services/whatsapp.helpers.js";
+import {
+  normalizeStoreDisplayMode,
+  validateCategoryParentAssignment,
+  buildMarketCategoryTree,
+} from "../services/menuHierarchy.helpers.js";
 
 describe("1. Per-Branch Isolated Customer Auth & Session Security", () => {
   it("generates and verifies isolated JWT tokens per branch for the same phone number", () => {
@@ -466,5 +471,107 @@ describe("8. Customer Verification Policy & Store WhatsApp Isolation", () => {
       selectWhatsAppSessionForMessage(sessionsMap, { type: "ORDER", branchId: "store-c" })?.account.id,
       "store-c-wa"
     );
+  });
+});
+
+describe("9. Store Display Mode & Market Category Hierarchy", () => {
+  it("normalizes store display modes between RESTAURANT and MARKET safely", () => {
+    assert.equal(normalizeStoreDisplayMode("MARKET"), "MARKET");
+    assert.equal(normalizeStoreDisplayMode(" market "), "MARKET");
+    assert.equal(normalizeStoreDisplayMode("RESTAURANT"), "RESTAURANT");
+    assert.equal(normalizeStoreDisplayMode(null), "RESTAURANT");
+    assert.equal(normalizeStoreDisplayMode(undefined), "RESTAURANT");
+    assert.equal(normalizeStoreDisplayMode("CAFE"), "RESTAURANT");
+  });
+
+  it("enforces two-level category parent assignment rules", () => {
+    const existingCats = [
+      { id: "cat-main-1", parentId: null },
+      { id: "cat-main-2", parentId: null },
+      { id: "cat-sub-1", parentId: "cat-main-1" },
+    ];
+
+    // Valid main category (no parent) and valid child under main category
+    assert.deepEqual(validateCategoryParentAssignment(null, null, existingCats), {
+      valid: true,
+      normalizedParentId: null,
+    });
+    assert.deepEqual(validateCategoryParentAssignment("cat-new", "cat-main-2", existingCats), {
+      valid: true,
+      normalizedParentId: "cat-main-2",
+    });
+
+    // Reject self-parenting
+    assert.equal(validateCategoryParentAssignment("cat-main-2", "cat-main-2", existingCats).valid, false);
+
+    // Reject foreign branch parent
+    assert.equal(validateCategoryParentAssignment("cat-new", "other-branch-cat", existingCats).valid, false);
+
+    // Reject 3rd-level nesting (parent is already a subcategory)
+    assert.equal(validateCategoryParentAssignment("cat-new", "cat-sub-1", existingCats).valid, false);
+
+    // Reject demoting a main category that already has children
+    assert.equal(validateCategoryParentAssignment("cat-main-1", "cat-main-2", existingCats).valid, false);
+  });
+
+  it("builds a two-level supermarket category tree with counts and fallback cover images", () => {
+    const rawCats = [
+      {
+        id: "main-dairy",
+        name: "ألبان وأجبان",
+        parentId: null,
+        imageUrl: null,
+        isAvailable: true,
+        items: [],
+      },
+      {
+        id: "sub-cheese",
+        name: "أجبان",
+        parentId: "main-dairy",
+        imageUrl: "/uploads/cheese-card.jpg",
+        isAvailable: true,
+        items: [
+          { id: "p1", name: "جبنة بيضاء", imageUrl: "/uploads/white-cheese.jpg" },
+          { id: "p2", name: "جبنة شيدر", imageUrl: null },
+        ],
+      },
+      {
+        id: "sub-milk",
+        name: "حليب وزبادي",
+        parentId: "main-dairy",
+        imageUrl: null,
+        isAvailable: true,
+        items: [{ id: "p3", name: "لبن كامل الدسم", imageUrl: "/uploads/milk.jpg" }],
+      },
+      {
+        id: "main-empty",
+        name: "قسم فارغ",
+        parentId: null,
+        imageUrl: null,
+        isAvailable: true,
+        items: [],
+      },
+      {
+        id: "orphan-sub",
+        name: "مستلزمات متفرقة",
+        parentId: "non-existent-parent",
+        imageUrl: "/uploads/misc.jpg",
+        isAvailable: true,
+        items: [{ id: "p4", name: "مناديل", imageUrl: null }],
+      },
+    ];
+
+    const tree = buildMarketCategoryTree(rawCats);
+    assert.equal(tree.length, 2);
+
+    const dairy = tree[0];
+    assert.equal(dairy.id, "main-dairy");
+    assert.equal(dairy.totalItemsCount, 3);
+    assert.equal(dairy.subCategories.length, 2);
+    assert.equal(dairy.coverImage, "/uploads/cheese-card.jpg");
+
+    const orphanAsMain = tree[1];
+    assert.equal(orphanAsMain.id, "orphan-sub");
+    assert.equal(orphanAsMain.totalItemsCount, 1);
   });
 });

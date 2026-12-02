@@ -622,13 +622,18 @@ export const BranchRestaurantsTab: React.FC<any> = ({
                     <div className="pt-2.5 px-4 pb-3 space-y-2">
                       {/* Title & Verified Partner */}
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <h4 className="font-black text-base text-slate-900 group-hover:text-indigo-600 transition-colors line-clamp-1">
                             {branch.name}
                           </h4>
                           <span title="فرع موثق ومعتمد">
                             <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
                           </span>
+                          {branch.storeDisplayMode === 'MARKET' && (
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200 shrink-0">
+                              🛒 سوبر ماركت
+                            </span>
+                          )}
                         </div>
 
                         {/* Location */}

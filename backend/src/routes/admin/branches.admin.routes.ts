@@ -9,6 +9,7 @@ import {
 } from "../../sockets/socketManager.js";
 import { importBulkMenu } from "../../services/menuImport.service.js";
 import { parseBranchVerificationSetting } from "../../services/settings.service.js";
+import { normalizeStoreDisplayMode } from "../../services/menuHierarchy.helpers.js";
 
 const router = Router();
 
@@ -183,6 +184,7 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       managerPassword,
       settingsPassword,
       requireCustomerVerification,
+      storeDisplayMode,
     } = req.body;
 
     if (!name) {
@@ -252,6 +254,7 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
           requireCustomerVerification !== undefined
             ? parseBranchVerificationSetting(requireCustomerVerification)
             : null,
+        storeDisplayMode: normalizeStoreDisplayMode(storeDisplayMode),
         isActive: true,
         paymentConfig: {
           create: {
@@ -370,6 +373,7 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
       managerUsername,
       managerPassword,
       requireCustomerVerification,
+      storeDisplayMode,
     } = req.body;
 
     const cleanPosUsername = posUsername?.trim();
@@ -447,6 +451,8 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
           requireCustomerVerification !== undefined
             ? parseBranchVerificationSetting(requireCustomerVerification)
             : undefined,
+        storeDisplayMode:
+          storeDisplayMode !== undefined ? normalizeStoreDisplayMode(storeDisplayMode) : undefined,
       },
       include: {
         deliveryZones: true,

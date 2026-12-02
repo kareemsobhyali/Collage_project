@@ -397,13 +397,16 @@ export const BranchMenu: React.FC<BranchMenuProps> = ({
     isWithinWorkingHours;
 
   // إخفاء أي قسم موقوف أو فارغ لا يحتوي على أصناف متاحة للعملاء
+  const isMarketMode = branch?.storeDisplayMode === 'MARKET';
+
   const nonEmptyCategories = (categories || []).filter(
     (cat) => cat.isAvailable !== false && Array.isArray(cat.items) && cat.items.length > 0
   );
 
   // استخراج الوجبات المفضلة للعميل داخل هذا المطعم
   const favoriteItemsInBranch: any[] = [];
-  for (const cat of nonEmptyCategories) {
+  for (const cat of categories || []) {
+    if (cat?.isAvailable === false) continue;
     for (const it of cat.items || []) {
       if (favItemIds.includes(it.id)) {
         favoriteItemsInBranch.push(it);
@@ -460,7 +463,7 @@ export const BranchMenu: React.FC<BranchMenuProps> = ({
 
   // مراقبة السكرول لتحديد القسم المعروض أمام المستخدم حالياً
   useEffect(() => {
-    if (nonEmptyCategories.length === 0 || branchTab !== 'RESTAURANT') return;
+    if (isMarketMode || nonEmptyCategories.length === 0 || branchTab !== 'RESTAURANT') return;
 
     let ticking = false;
 
@@ -519,7 +522,7 @@ export const BranchMenu: React.FC<BranchMenuProps> = ({
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [nonEmptyCategories, branchTab]);
+  }, [isMarketMode, nonEmptyCategories, branchTab]);
 
   const cartTotal = cart.reduce((sum, item) => sum + item.totalPrice, 0);
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -622,8 +625,8 @@ export const BranchMenu: React.FC<BranchMenuProps> = ({
               : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
           }`}
         >
-          <span>🍔</span>
-          <span>المطعم</span>
+          <span>{isMarketMode ? '🛒' : '🍔'}</span>
+          <span>{isMarketMode ? 'المتجر' : 'المطعم'}</span>
         </button>
 
         {/* زر الطلبات */}

@@ -193,6 +193,15 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                                 </span>
                               );
                             })()}
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                branch.storeDisplayMode === 'MARKET'
+                                  ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                  : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                              }`}
+                            >
+                              {branch.storeDisplayMode === 'MARKET' ? '🛒 سوبر ماركت' : '🍔 مطعم'}
+                            </span>
                           </div>
 
                           {/* Slug pill */}
