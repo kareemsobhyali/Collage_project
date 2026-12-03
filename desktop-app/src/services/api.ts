@@ -1,3 +1,5 @@
+import { getActiveBranchToken } from '../utils/authStorage';
+
 export const GITHUB_CONFIG_URL =
   'https://raw.githubusercontent.com/kareemsobhyali/Collage_project/main/server-config.json';
 
@@ -92,7 +94,7 @@ export const getFullImageUrl = (url?: string | null) => {
 };
 
 function getHeaders(isFormData: boolean = false): HeadersInit {
-  const token = localStorage.getItem('branch_token');
+  const token = getActiveBranchToken();
   const headers: Record<string, string> = {};
   if (!isFormData) {
     headers['Content-Type'] = 'application/json';

@@ -1,33 +1,52 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, User, ArrowLeft, AlertCircle } from 'lucide-react';
+import { Lock, User, ArrowLeft, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { api, syncRemoteServerConfig } from '../services/api';
 import { Logo } from './Logo';
 import { InstallAppButton } from './InstallAppButton';
+import {
+  loadRememberedCredentials,
+  saveRememberedCredentials,
+  clearRememberedCredentials,
+  loadNativeCredentials,
+  saveNativeCredentials,
+  clearNativeCredentials,
+} from '../utils/authStorage';
 
 interface LoginModalProps {
-  onLoginSuccess: (branchData: any, token: string) => void;
+  onLoginSuccess: (
+    branchData: any,
+    token: string,
+    options?: { rememberMe: boolean; username: string; password: string }
+  ) => void;
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
-  const [username, setUsername] = useState(() => {
-    try {
-      return localStorage.getItem('unifood_saved_branch_username') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [password, setPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(true);
+  const [savedInit] = useState(() => loadRememberedCredentials());
+  const [username, setUsername] = useState(() => (savedInit.rememberMe ? savedInit.username : ''));
+  const [password, setPassword] = useState(() => (savedInit.rememberMe ? savedInit.password : ''));
+  const [rememberMe, setRememberMe] = useState(() => savedInit.rememberMe);
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // التأكد من المزامنة التلقائية مع GitHub وحذف أي رابط يدوي قديم
+  // التأكد من المزامنة التلقائية مع GitHub وحذف أي رابط يدوي قديم واستعادة البيانات من الديسكتوب عند الحاجة
   useEffect(() => {
     try {
       localStorage.removeItem('unifood_pos_api_url');
       syncRemoteServerConfig();
     } catch {}
-  }, []);
+
+    if (savedInit.rememberMe && (!savedInit.username || !savedInit.password)) {
+      loadNativeCredentials().then((nativeCreds) => {
+        if (!nativeCreds) return;
+        setUsername((prev) => prev || nativeCreds.username);
+        setPassword((prev) => prev || nativeCreds.password);
+        if (nativeCreds.username && nativeCreds.password) {
+          saveRememberedCredentials(nativeCreds.username, nativeCreds.password);
+        }
+      });
+    }
+  }, [savedInit]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,28 +54,22 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
     setLoading(true);
 
     try {
-      const res = await api.login(username.trim(), password);
-      
-      // حفظ الجلسة في المتصفح
-      localStorage.setItem('branch_token', res.token);
-      localStorage.setItem('branch_info', JSON.stringify(res.branch));
+      const cleanUsername = username.trim();
+      const res = await api.login(cleanUsername, password);
+
       if (rememberMe) {
-        localStorage.setItem('unifood_saved_branch_username', username.trim());
+        saveRememberedCredentials(cleanUsername, password);
+        await saveNativeCredentials({ username: cleanUsername, password });
+      } else {
+        clearRememberedCredentials();
+        await clearNativeCredentials();
       }
 
-      // حفظ الجلسة في بيئة الديسكتوب Electron لضمان بقاء تسجيل الدخول دائماً
-      try {
-        if ((window as any).electronAPI?.invoke) {
-          await (window as any).electronAPI.invoke('save-session', {
-            token: res.token,
-            branch: res.branch,
-            username: username.trim(),
-            savedAt: new Date().toISOString()
-          });
-        }
-      } catch (_e) {}
-
-      onLoginSuccess(res.branch, res.token);
+      onLoginSuccess(res.branch, res.token, {
+        rememberMe,
+        username: cleanUsername,
+        password,
+      });
     } catch (err: any) {
       setError(err.message || 'فشل تسجيل الدخول، تأكد من صحة بيانات الفرع');
     } finally {
@@ -88,6 +101,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
               <User className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
               <input
                 type="text"
+                name="username"
+                autoComplete="username"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
                 placeholder="مثال: pizza_pos"
@@ -102,13 +117,23 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
+                name="password"
+                autoComplete="current-password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 placeholder="••••••"
-                className="w-full pr-10 pl-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all font-mono"
+                className="w-full pr-10 pl-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all font-mono"
                 required
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute left-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                title={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 

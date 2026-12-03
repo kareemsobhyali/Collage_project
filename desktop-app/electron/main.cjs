@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage } = require('electron');
 const path = require('path');
 const http = require('http');
 const https = require('https');
@@ -54,6 +54,69 @@ function clearAuthSession() {
     return true;
   } catch (err) {
     console.error('[Electron Auth] Failed to clear session file:', err);
+    return false;
+  }
+}
+
+function getAuthCredentialsFilePath() {
+  return path.join(app.getPath('userData'), 'pos-auth-credentials.json');
+}
+
+function readSavedCredentials() {
+  try {
+    const p = getAuthCredentialsFilePath();
+    if (!fs.existsSync(p)) return null;
+    const content = fs.readFileSync(p, 'utf8');
+    const raw = JSON.parse(content);
+    if (!raw || typeof raw.username !== 'string') return null;
+    let password = '';
+    if (raw.encryptedPassword && safeStorage.isEncryptionAvailable()) {
+      password = safeStorage.decryptString(Buffer.from(raw.encryptedPassword, 'base64'));
+    } else if (typeof raw.encodedPassword === 'string') {
+      password = Buffer.from(raw.encodedPassword, 'base64').toString('utf8');
+    } else if (typeof raw.password === 'string') {
+      password = raw.password;
+    }
+    return { username: raw.username, password };
+  } catch (err) {
+    console.warn('[Electron Auth] Failed to read credentials file:', err);
+    return null;
+  }
+}
+
+function writeSavedCredentials(creds) {
+  try {
+    if (!creds || !creds.username) return false;
+    const p = getAuthCredentialsFilePath();
+    const dir = path.dirname(p);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const payload = { username: String(creds.username) };
+    if (typeof creds.password === 'string' && creds.password.length > 0) {
+      if (safeStorage.isEncryptionAvailable()) {
+        payload.encryptedPassword = safeStorage.encryptString(creds.password).toString('base64');
+      } else {
+        payload.encodedPassword = Buffer.from(creds.password, 'utf8').toString('base64');
+      }
+    }
+    fs.writeFileSync(p, JSON.stringify(payload, null, 2), 'utf8');
+    return true;
+  } catch (err) {
+    console.error('[Electron Auth] Failed to write credentials file:', err);
+    return false;
+  }
+}
+
+function clearSavedCredentials() {
+  try {
+    const p = getAuthCredentialsFilePath();
+    if (fs.existsSync(p)) {
+      fs.unlinkSync(p);
+    }
+    return true;
+  } catch (err) {
+    console.error('[Electron Auth] Failed to clear credentials file:', err);
     return false;
   }
 }
@@ -211,6 +274,18 @@ ipcMain.handle('save-session', async (_event, sessionData) => {
 
 ipcMain.handle('clear-session', async () => {
   return clearAuthSession();
+});
+
+ipcMain.handle('get-saved-credentials', async () => {
+  return readSavedCredentials();
+});
+
+ipcMain.handle('save-credentials', async (_event, creds) => {
+  return writeSavedCredentials(creds);
+});
+
+ipcMain.handle('clear-credentials', async () => {
+  return clearSavedCredentials();
 });
 
 // 2. جلب قائمة الطابعات المتعرف عليها على الجهاز

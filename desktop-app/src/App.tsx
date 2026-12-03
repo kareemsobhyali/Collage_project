@@ -46,23 +46,27 @@ import { getAutoPrintOnNewOrder, printOrderReceipt } from './services/printer';
 import { Logo } from './components/Logo';
 import { ToastContainer, toast } from './utils/toast';
 import { useLockBodyScroll } from './utils/scrollLock';
+import {
+  getActiveBranchToken,
+  getActiveBranchInfo,
+  saveActiveBranchSession,
+  updateSavedBranchInfo,
+  clearActiveBranchSession,
+  isManualLogoutActive,
+  getRememberMePreference,
+  loadRememberedCredentials,
+  saveRememberedCredentials,
+  loadNativeSession,
+  saveNativeSession,
+  clearNativeSession,
+  loadNativeCredentials,
+} from './utils/authStorage';
 
 export function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem('branch_token'));
-  const [branch, setBranch] = useState<any | null>(() => {
-    try {
-      const saved = localStorage.getItem('branch_info');
-      if (!saved) return null;
-      const parsed = JSON.parse(saved);
-      return {
-        ...parsed,
-        hasSettingsPassword: parsed.hasSettingsPassword !== undefined ? Boolean(parsed.hasSettingsPassword) : Boolean(parsed.settingsPassword),
-      };
-    } catch {
-      return null;
-    }
-  });
+  const [token, setToken] = useState<string | null>(() => getActiveBranchToken());
+  const [branch, setBranch] = useState<any | null>(() => getActiveBranchInfo());
   const [sessionChecked, setSessionChecked] = useState<boolean>(false);
+  const silentReauthAttemptedRef = useRef<boolean>(false);
 
   const [activeTab, setActiveTab] = useState<'ORDERS' | 'MENU' | 'MODIFIERS' | 'DRIVERS' | 'SUPPORT' | 'PROFILE'>('ORDERS');
   const [orders, setOrders] = useState<any[]>([]);
@@ -252,46 +256,87 @@ export function App() {
     }
   };
 
-  // مزامنة عنوان السيرفر تلقائياً من GitHub واستعادة جلسة الدخول الأصلية
+  const attemptSilentAutoLogin = useCallback(async (): Promise<{ token: string; branch: any } | null> => {
+    if (!getRememberMePreference() || isManualLogoutActive()) return null;
+    try {
+      const localCreds = loadRememberedCredentials();
+      let username = localCreds.username;
+      let password = localCreds.password;
+      if (!username || !password) {
+        const nativeCreds = await loadNativeCredentials();
+        if (nativeCreds?.username && nativeCreds?.password) {
+          username = username || nativeCreds.username;
+          password = password || nativeCreds.password;
+        }
+      }
+      if (!username || !password) return null;
+
+      const res = await api.login(username, password);
+      if (res?.token && res?.branch) {
+        saveRememberedCredentials(username, password);
+        saveActiveBranchSession(res.token, res.branch, true);
+        await saveNativeSession({
+          token: res.token,
+          branch: res.branch,
+          username,
+          savedAt: new Date().toISOString(),
+        });
+        const normalized = getActiveBranchInfo() || res.branch;
+        setBranch(normalized);
+        setToken(res.token);
+        return { token: res.token, branch: normalized };
+      }
+    } catch (_e) {}
+    return null;
+  }, []);
+
+  // مزامنة عنوان السيرفر تلقائياً من GitHub واستعادة جلسة الدخول الدائمة أو إعادة الدخول التلقائي عند تفعيل تذكرني
   useEffect(() => {
     syncRemoteServerConfig();
 
     const restoreSession = async () => {
       try {
-        // أ. استعادة الجلسة الدائمة من بيئة الديسكتوب Electron إن وجدت
-        if (typeof window !== 'undefined' && (window as any).electronAPI?.invoke) {
-          try {
-            const savedSession = await (window as any).electronAPI.invoke('get-saved-session');
-            if (savedSession && savedSession.token && savedSession.branch) {
-              localStorage.setItem('branch_token', savedSession.token);
-              localStorage.setItem('branch_info', JSON.stringify(savedSession.branch));
-              setToken(savedSession.token);
-              setBranch(savedSession.branch);
-              setSessionChecked(true);
-              return;
-            }
-          } catch (_e) {}
+        if (isManualLogoutActive()) {
+          return;
+        }
+
+        const localToken = getActiveBranchToken();
+        const localBranch = getActiveBranchInfo();
+
+        // أ. إذا كانت الجلسة غير موجودة في التخزين المحلي، نحاول استعادتها من بيئة الديسكتوب الأصلية
+        if (!localToken || !localBranch) {
+          const savedSession = await loadNativeSession();
+          if (savedSession && savedSession.token && savedSession.branch) {
+            const persist = getRememberMePreference();
+            saveActiveBranchSession(savedSession.token, savedSession.branch, persist);
+            setToken(savedSession.token);
+            setBranch(getActiveBranchInfo() || savedSession.branch);
+            return;
+          }
         }
 
         // ب. إذا كان التوكن موجوداً في التخزين المحلي ولكن معلومات الفرع تحتاج استرجاعاً
-        const localToken = localStorage.getItem('branch_token');
-        const localBranch = localStorage.getItem('branch_info');
         if (localToken && !localBranch) {
           try {
             const profile = await api.getProfile();
             if (profile) {
               setBranch(profile);
-              localStorage.setItem('branch_info', JSON.stringify(profile));
-              // حفظ في Electron أيضاً
-              if ((window as any).electronAPI?.invoke) {
-                (window as any).electronAPI.invoke('save-session', {
+              updateSavedBranchInfo(profile);
+              if (getRememberMePreference()) {
+                await saveNativeSession({
                   token: localToken,
                   branch: profile,
-                  savedAt: new Date().toISOString()
-                }).catch(() => {});
+                  savedAt: new Date().toISOString(),
+                });
               }
+              return;
             }
           } catch (_e) {}
+        }
+
+        // ج. إذا لم تتوفر جلسة نشطة مع تفعيل "تذكر بيانات الدخول"، نسجل الدخول تلقائياً بالبيانات المحفوظة
+        if (!getActiveBranchToken() && getRememberMePreference()) {
+          await attemptSilentAutoLogin();
         }
       } finally {
         setSessionChecked(true);
@@ -299,7 +344,7 @@ export function App() {
     };
 
     restoreSession();
-  }, []);
+  }, [attemptSilentAutoLogin]);
 
   // حساب العداد التنازلي وتحديثه كل ثانية عندما يكون الفرع مغلقاً مؤقتاً
   useEffect(() => {
@@ -356,7 +401,7 @@ export function App() {
 
       if (profileData) {
         setBranch(profileData);
-        localStorage.setItem('branch_info', JSON.stringify(profileData));
+        updateSavedBranchInfo(profileData);
       }
       setOrders(ordersData || []);
       setCategories(menuData.categories || []);
@@ -367,17 +412,27 @@ export function App() {
       }
     } catch (err: any) {
       console.error("Load data error:", err);
-      // التحقق الصارم قبل تسجيل الخروج التلقائي لمنع خروج الكاشير عند بطء الشبكة أو انقطاعها المؤقت
+      // التحقق الصارم قبل تسجيل الخروج التلقائي مع محاولة إعادة تسجيل الدخول التلقائي إذا كان تذكر البيانات مفعلاً
       const errMsg = String(err?.message || '');
-      if (errMsg.includes("401") || errMsg.includes("جلسة دخول الفرع منتهية") || errMsg.includes("غير مصرح")) {
+      if (
+        errMsg.includes("401") ||
+        errMsg.includes("جلسة دخول الفرع منتهية") ||
+        errMsg.includes("تم تحديث بيانات دخول الفرع") ||
+        errMsg.includes("رمز الدخول غير صالح") ||
+        errMsg.includes("غير مصرح")
+      ) {
         try {
           const verify = await api.getProfile();
-          if (!verify) {
-            handleLogout();
-          }
-        } catch (_vErr) {
-          handleLogout();
+          if (verify) return;
+        } catch (_vErr) {}
+
+        if (!silentReauthAttemptedRef.current && getRememberMePreference() && !isManualLogoutActive()) {
+          silentReauthAttemptedRef.current = true;
+          const reauth = await attemptSilentAutoLogin();
+          if (reauth) return;
         }
+
+        handleLogout(false);
       }
     } finally {
       setLoading(false);
@@ -723,7 +778,7 @@ export function App() {
           next.hasSettingsPassword = prev.hasSettingsPassword;
         }
         try {
-          localStorage.setItem('branch_info', JSON.stringify(next));
+          updateSavedBranchInfo(next);
         } catch {}
         return next;
       });
@@ -734,26 +789,32 @@ export function App() {
     await handleSaveOperationalStatus('OPEN');
   };
 
-  const handleLoginSuccess = (branchData: any, newToken: string) => {
+  const handleLoginSuccess = (
+    branchData: any,
+    newToken: string,
+    options?: { rememberMe: boolean; username: string; password: string }
+  ) => {
     const normalized = {
       ...branchData,
-      hasSettingsPassword: branchData.hasSettingsPassword !== undefined 
-        ? Boolean(branchData.hasSettingsPassword) 
+      hasSettingsPassword: branchData.hasSettingsPassword !== undefined
+        ? Boolean(branchData.hasSettingsPassword)
         : Boolean(branchData.settingsPassword),
     };
+    const shouldPersist = options?.rememberMe ?? getRememberMePreference();
+    silentReauthAttemptedRef.current = false;
+    saveActiveBranchSession(newToken, normalized, shouldPersist);
+    if (shouldPersist) {
+      saveNativeSession({
+        token: newToken,
+        branch: normalized,
+        username: options?.username,
+        savedAt: new Date().toISOString(),
+      });
+    } else {
+      clearNativeSession();
+    }
     setBranch(normalized);
     setToken(newToken);
-    localStorage.setItem('branch_token', newToken);
-    localStorage.setItem('branch_info', JSON.stringify(normalized));
-    try {
-      if ((window as any).electronAPI?.invoke) {
-        (window as any).electronAPI.invoke('save-session', {
-          token: newToken,
-          branch: branchData,
-          savedAt: new Date().toISOString()
-        }).catch(() => {});
-      }
-    } catch (_e) {}
   };
 
   useEffect(() => {
@@ -764,17 +825,12 @@ export function App() {
     }
   }, [token, branch?.id]);
 
-  const handleLogout = async () => {
+  const handleLogout = async (isManual: boolean = true) => {
     try {
       (window as any).AndroidBridge?.clearBackgroundSession?.();
     } catch (_e) {}
-    try {
-      if ((window as any).electronAPI?.invoke) {
-        await (window as any).electronAPI.invoke('clear-session');
-      }
-    } catch (_e) {}
-    localStorage.removeItem('branch_token');
-    localStorage.removeItem('branch_info');
+    await clearNativeSession();
+    clearActiveBranchSession(isManual);
     soundNotifier.stopRepeatingAlarm();
     setToken(null);
     setBranch(null);
@@ -1023,7 +1079,7 @@ export function App() {
 
             {/* Logout */}
             <button
-              onClick={handleLogout}
+              onClick={() => handleLogout(true)}
               className="h-8 sm:h-9 px-2.5 sm:px-3 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 hover:border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-all whitespace-nowrap shrink-0 shadow-2xs"
               title="تسجيل الخروج من هذا الفرع"
             >
@@ -1221,7 +1277,7 @@ export function App() {
                   next.hasSettingsPassword = prev.hasSettingsPassword;
                 }
                 try {
-                  localStorage.setItem('branch_info', JSON.stringify(next));
+                  updateSavedBranchInfo(next);
                 } catch {}
                 return next;
               });

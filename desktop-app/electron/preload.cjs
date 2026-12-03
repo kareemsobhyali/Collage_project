@@ -7,7 +7,10 @@ const ALLOWED_INVOKE_CHANNELS = [
   'is-always-on-top',
   'get-saved-session',
   'save-session',
-  'clear-session'
+  'clear-session',
+  'get-saved-credentials',
+  'save-credentials',
+  'clear-credentials'
 ];
 const ALLOWED_SEND_CHANNELS = [
   'print-receipt',

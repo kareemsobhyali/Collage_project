@@ -437,6 +437,44 @@ namespace webview_pos
                         SendIpcResponse(reqId, this.TopMost);
                         break;
 
+                    case "get-saved-session":
+                        SendIpcResponse(reqId, ReadAuthJsonFile("pos-auth-session.json"));
+                        break;
+
+                    case "save-session":
+                        if (root.TryGetProperty("data", out var saveSessionData))
+                        {
+                            SendIpcResponse(reqId, WriteAuthJsonFile("pos-auth-session.json", saveSessionData));
+                        }
+                        else
+                        {
+                            SendIpcResponse(reqId, false);
+                        }
+                        break;
+
+                    case "clear-session":
+                        SendIpcResponse(reqId, DeleteAuthJsonFile("pos-auth-session.json"));
+                        break;
+
+                    case "get-saved-credentials":
+                        SendIpcResponse(reqId, ReadAuthJsonFile("pos-auth-credentials.json"));
+                        break;
+
+                    case "save-credentials":
+                        if (root.TryGetProperty("data", out var saveCredsData))
+                        {
+                            SendIpcResponse(reqId, WriteAuthJsonFile("pos-auth-credentials.json", saveCredsData));
+                        }
+                        else
+                        {
+                            SendIpcResponse(reqId, false);
+                        }
+                        break;
+
+                    case "clear-credentials":
+                        SendIpcResponse(reqId, DeleteAuthJsonFile("pos-auth-credentials.json"));
+                        break;
+
                     case "get-system-printers":
                         var printers = GetSystemPrintersList();
                         SendIpcResponse(reqId, printers);
@@ -525,6 +563,63 @@ namespace webview_pos
                 _ = webView.CoreWebView2.ExecuteScriptAsync($"window.__onIpcResponse({reqId}, {json});");
             }
             catch { }
+        }
+
+        private string GetAuthDataFolder()
+        {
+            string folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "UniFoodPOS_WebView2_UserData"
+            );
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
+
+        private object? ReadAuthJsonFile(string fileName)
+        {
+            try
+            {
+                string path = Path.Combine(GetAuthDataFolder(), fileName);
+                if (!File.Exists(path)) return null;
+                string content = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(content)) return null;
+                return JsonSerializer.Deserialize<JsonElement>(content);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WebView2 Auth Read Error] " + ex.Message);
+                return null;
+            }
+        }
+
+        private bool WriteAuthJsonFile(string fileName, JsonElement data)
+        {
+            try
+            {
+                string path = Path.Combine(GetAuthDataFolder(), fileName);
+                File.WriteAllText(path, data.GetRawText());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WebView2 Auth Write Error] " + ex.Message);
+                return false;
+            }
+        }
+
+        private bool DeleteAuthJsonFile(string fileName)
+        {
+            try
+            {
+                string path = Path.Combine(GetAuthDataFolder(), fileName);
+                if (File.Exists(path)) File.Delete(path);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WebView2 Auth Delete Error] " + ex.Message);
+                return false;
+            }
         }
 
         private List<object> GetSystemPrintersList()
