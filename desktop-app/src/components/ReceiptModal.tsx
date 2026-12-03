@@ -87,11 +87,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ order, branchName, o
             <div className="text-right text-xs mb-3 space-y-1 bg-slate-50 p-2 rounded">
               <div><span className="font-bold">العميل:</span> {order.customerName}</div>
               <div><span className="font-bold">الهاتف:</span> {order.customerPhone}</div>
+              {order.orderType === 'DELIVERY' && order.deliveryZoneName && (
+                <div><span className="font-bold">منطقة التوصيل:</span> {order.deliveryZoneName}</div>
+              )}
               {order.orderType === 'DELIVERY' && (
                 <div><span className="font-bold">عنوان التوصيل:</span> {getDisplayAddress(order.addressText, 'مقر العميل')}</div>
-              )}
-              {(order.notes || order.orderNotes) && (
-                <div><span className="font-bold text-amber-700">ملاحظات:</span> {order.notes || order.orderNotes}</div>
               )}
             </div>
 

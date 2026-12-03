@@ -22,6 +22,9 @@ import {
   isPromoValidForBranch,
   isBranchWithinWorkingHours,
   isFreeDeliveryTimeValid,
+  sanitizeZoneNameForMatch,
+  isValidDeliveryZoneSelection,
+  classifyIncomingOrderItem,
 } from "./customer.helpers.js";
 
 const router = Router();
@@ -105,12 +108,18 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
     }
 
     if (orderType === "DELIVERY") {
-      if (branch.deliveryZoneMode === "MANUAL_ZONES") {
-        if (!deliveryZoneName || !deliveryZoneName.trim() || deliveryZoneName.includes("برجاء اختيار")) {
+      if (
+        branch.deliveryZones.length > 0 &&
+        (branch.deliveryZoneMode === "MANUAL_ZONES" || branch.deliveryType === "ZONES")
+      ) {
+        const zoneCheck = isValidDeliveryZoneSelection(deliveryZoneName, branch.deliveryZones);
+        if (!zoneCheck.valid) {
           res.status(400).json({ error: "يرجى اختيار منطقة التوصيل من القائمة المتاحة أولاً" });
           return;
         }
-      } else {
+      }
+
+      if (branch.deliveryZoneMode !== "MANUAL_ZONES") {
         let clientLat: number | null =
           typeof req.body.latitude === "number" && !isNaN(req.body.latitude) ? req.body.latitude : null;
         let clientLng: number | null =
@@ -217,6 +226,17 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
     let hasDealItem = false;
 
     for (const itemInput of items) {
+      const itemKind = classifyIncomingOrderItem(itemInput);
+      if (itemKind === "SKIP_CUSTOM_ADDON") {
+        continue;
+      }
+      if (itemKind === "INVALID") {
+        res.status(400).json({
+          error: "يوجد صنف غير صالح أو إضافة خاصة مؤقتة في السلة لا يمكن إعادة طلبها مباشرة، يرجى إزالتها من السلة والمحاولة مرة أخرى",
+        });
+        return;
+      }
+
       const dbItem = await prisma.menuItem.findUnique({
         where: { id: itemInput.menuItemId },
         include: { sizes: true, category: true },
@@ -355,9 +375,9 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
                 }
               }
             } catch (_e) {}
-          } else if (mod.optionId) {
+          } else if (typeof mod?.optionId === "string" && mod.optionId.trim()) {
             const dbOption = await prisma.modifierOption.findUnique({
-              where: { id: mod.optionId },
+              where: { id: mod.optionId.trim() },
               include: { group: { select: { branchId: true } } },
             });
             if (dbOption && dbOption.isAvailable && dbOption.group.branchId === branchId) {
@@ -409,11 +429,19 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
       });
     }
 
+    if (orderItemsData.length === 0) {
+      res.status(400).json({ error: "يرجى إضافة صنف واحد متاح على الأقل لإتمام الطلب" });
+      return;
+    }
+
     let calculatedDeliveryFee = 0;
     if (orderType === "DELIVERY") {
       if (branch.deliveryType === "ZONES" && branch.deliveryZones.length > 0) {
-        const matchedZone = deliveryZoneName
-          ? branch.deliveryZones.find((z) => z.name === deliveryZoneName)
+        const cleanZoneInput = sanitizeZoneNameForMatch(deliveryZoneName);
+        const matchedZone = cleanZoneInput
+          ? branch.deliveryZones.find(
+              (z) => z.name.trim() === String(deliveryZoneName || "").trim() || sanitizeZoneNameForMatch(z.name) === cleanZoneInput
+            )
           : null;
         if (matchedZone) {
           calculatedDeliveryFee = matchedZone.fee;
@@ -612,12 +640,14 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
       select: { cashbackEnabled: true, cashbackPercentage: true },
     });
 
+    const loyaltySettings = await getLoyaltySettings();
     let pointsEarned = 0;
-    if (targetBranch && targetBranch.cashbackEnabled && targetBranch.cashbackPercentage > 0) {
-      pointsEarned = Math.max(0, Math.floor(subtotal * (targetBranch.cashbackPercentage / 100)));
-    } else if (!targetBranch || (targetBranch.cashbackEnabled === undefined && targetBranch.cashbackEnabled === null)) {
-      const loyaltySettings = await getLoyaltySettings();
-      pointsEarned = loyaltySettings.enabled ? Math.max(0, Math.floor(subtotal * loyaltySettings.pointsPerPound)) : 0;
+    if (loyaltySettings.enabled) {
+      if (targetBranch && targetBranch.cashbackEnabled && targetBranch.cashbackPercentage > 0) {
+        pointsEarned = Math.max(0, Math.floor(subtotal * (targetBranch.cashbackPercentage / 100)));
+      } else if (!targetBranch || (targetBranch.cashbackEnabled === undefined && targetBranch.cashbackEnabled === null)) {
+        pointsEarned = Math.max(0, Math.floor(subtotal * loyaltySettings.pointsPerPound));
+      }
     }
 
     const pickupPin = crypto.randomInt(1000, 10000).toString();

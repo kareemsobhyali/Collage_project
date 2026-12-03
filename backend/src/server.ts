@@ -600,6 +600,9 @@ if (fs.existsSync(customerDistPath)) {
             closedUntil: branch.closedUntil,
             isActive: branch.isActive,
             isOnline: isBranchOnline(branch.id),
+            spinWheelEnabled: branch.spinWheelEnabled,
+            cashbackEnabled: branch.cashbackEnabled,
+            cashbackPercentage: branch.cashbackPercentage,
           });
           const iosAppleTags = `
             <meta name="apple-mobile-web-app-title" content="${safeBranchName}">

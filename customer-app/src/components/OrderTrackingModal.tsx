@@ -32,6 +32,7 @@ interface OrderTrackingModalProps {
   onClose: () => void;
   onOrderUpdated?: (updatedOrder: any) => void;
   focusSection?: string | null;
+  globalLoyaltyEnabled?: boolean;
 }
 
 const cleanDriverDisplayName = (name?: string | null): string => {
@@ -70,7 +71,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   order: initialOrder, 
   onClose,
   onOrderUpdated,
-  focusSection
+  focusSection,
+  globalLoyaltyEnabled,
 }) => {
   const [order, setOrder] = useState<any>(initialOrder);
   const [cancelling, setCancelling] = useState(false);
@@ -81,6 +83,10 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   const socketRef = useRef<Socket | null>(null);
   const proposalRef = useRef<HTMLDivElement>(null);
   const [highlightProposal, setHighlightProposal] = useState(false);
+  const isSpinWheelEnabled = order?.branch?.spinWheelEnabled !== false;
+  const isPointsActive =
+    globalLoyaltyEnabled !== false &&
+    Boolean(order?.branch?.cashbackEnabled && Number(order?.branch?.cashbackPercentage ?? 0) > 0);
 
   // التمرير التلقائي والتركيز على اقتراح الإضافة عند فتح الشاشة بطلب من الإشعار
   useEffect(() => {
@@ -733,7 +739,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
           })()}
 
           {/* عجلة الحظ لكسب هدية الطلب */}
-          {!order.wheelSpun && status !== 'REJECTED' && status !== 'CANCELLED' && (
+          {isSpinWheelEnabled && !order.wheelSpun && status !== 'REJECTED' && status !== 'CANCELLED' && (
             <div className="p-3.5 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 rounded-2xl text-white shadow-md flex items-center justify-between gap-2.5 animate-fadeIn">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="text-2xl shrink-0 animate-bounce">🎡</span>
@@ -742,7 +748,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     عندك لفة حظ مجانية لهذا الطلب! 🎁
                   </span>
                   <span className="text-[10px] text-white/90 block leading-tight mt-0.5 truncate">
-                    اكسب نقاط ولاء أو كود خصم لطلبك القادم
+                    {isPointsActive
+                      ? 'اكسب نقاط ولاء أو كود خصم لطلبك القادم'
+                      : 'اكسب كود خصم أو هدية مجانية لطلبك القادم'}
                   </span>
                 </div>
               </div>
@@ -756,7 +764,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             </div>
           )}
 
-          {order.wheelSpun && order.wheelReward && (
+          {isSpinWheelEnabled && order.wheelSpun && order.wheelReward && (
             (() => {
               let r: any = null;
               try {
@@ -1083,7 +1091,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         </div>
                       )}
 
-                      {comp?.type === 'POINTS' && (
+                      {comp?.type === 'POINTS' && isPointsActive && (
                         <div className="p-2.5 rounded-xl bg-white border border-indigo-200 text-indigo-900 text-xs font-black flex items-center justify-between">
                           <span>✨ تمت إضافة نقاط ولاء لمحفظتك:</span>
                           <span className="px-2.5 py-1 bg-indigo-50 border border-indigo-200 rounded-lg text-indigo-700 font-mono text-xs">
@@ -1387,7 +1395,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
         )}
 
         {/* نافذة عجلة الحظ */}
-        {showWheelModal && (
+        {isSpinWheelEnabled && showWheelModal && (
           <SpinTheWheelModal
             order={order}
             onClose={() => setShowWheelModal(false)}

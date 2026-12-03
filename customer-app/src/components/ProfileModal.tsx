@@ -60,6 +60,8 @@ import { ProfileWalletAndAddressesSection } from './profile/ProfileWalletAndAddr
 import { ProfileSupportAndDeleteModals } from './profile/ProfileSupportAndDeleteModals';
 interface ProfileModalProps {
   user: any;
+  branch?: any | null;
+  globalLoyaltyEnabled?: boolean;
   socket?: any;
   onUpdateUser: (updatedUser: any) => void;
   onClose: () => void;
@@ -68,6 +70,8 @@ interface ProfileModalProps {
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
   user,
+  branch,
+  globalLoyaltyEnabled,
   socket,
   onUpdateUser,
   onClose,
@@ -90,12 +94,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     minPointsToRedeem: number;
     welcomePoints: number;
   }>({
-    enabled: true,
+    enabled: false,
     pointsPerPound: 0.1,
     pointsRedemptionRate: 1,
     minPointsToRedeem: 50,
     welcomePoints: 0,
   });
+
+  const effectiveLoyaltyEnabled =
+    globalLoyaltyEnabled !== undefined ? Boolean(globalLoyaltyEnabled) : Boolean(loyaltySettings.enabled);
+  const isPointsActive =
+    effectiveLoyaltyEnabled &&
+    (branch ? Boolean(branch.cashbackEnabled && Number(branch.cashbackPercentage ?? 0) > 0) : true);
 
   // Push Notification State
   const [notifPermission, setNotifPermission] = useState<string>(getNotificationPermissionState());
@@ -536,7 +546,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
           <div>
             <h3 className="font-black text-slate-900 text-sm sm:text-base">حسابي والمحفظة</h3>
-            <p className="text-[11px] text-slate-400 font-medium hidden sm:block">نقاط الولاء، رصيد المحفظة، وعناوين التوصيل</p>
+            <p className="text-[11px] text-slate-400 font-medium hidden sm:block">
+              {isPointsActive ? 'نقاط الولاء، رصيد المحفظة، وعناوين التوصيل' : 'رصيد المحفظة وعناوين التوصيل'}
+            </p>
           </div>
         </div>
         <button 
@@ -568,6 +580,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <ProfileWalletAndAddressesSection
             user={user}
             onClose={onClose}
+            isPointsActive={isPointsActive}
             name={name}
             setName={setName}
             isEditingName={isEditingName}

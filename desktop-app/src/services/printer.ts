@@ -256,6 +256,11 @@ export const generateReceiptHtml = (
       ? `<div style="font-size: 11px; font-weight: 700; color: #000; padding-right: 8px; margin-top: 2px;">+ ${modifiersList.map((m: any) => isKitchenMode ? escapeHtml(m.optionName) : `${escapeHtml(m.optionName)} (${escapeHtml(m.price)} ج.م)`).join('، ')}</div>`
       : '';
 
+    const cleanItemNote = typeof item.notes === 'string' ? item.notes.trim() : '';
+    const itemNoteHtml = cleanItemNote
+      ? `<div style="font-size: ${isKitchenMode ? '12px' : '11px'}; font-weight: 900; color: #000; padding: 2px 6px; margin-top: 3px; border-right: 3px solid #000; background: #f3f4f6;">📝 ملاحظة: ${escapeHtml(cleanItemNote)}</div>`
+      : '';
+
     if (isKitchenMode) {
       return `
         <div style="border-bottom: 1.5px dashed #000; padding: 6px 0;">
@@ -264,6 +269,7 @@ export const generateReceiptHtml = (
             <span style="text-align: right; flex: 1;">${escapeHtml(item.itemName)} ${item.sizeName ? `(${escapeHtml(item.sizeName)})` : ''}</span>
           </div>
           ${modsText}
+          ${itemNoteHtml}
         </div>
       `;
     }
@@ -275,6 +281,7 @@ export const generateReceiptHtml = (
           <span style="direction: ltr; font-weight: 900; padding-left: 4px; white-space: nowrap;">${escapeHtml(item.totalPrice)} ج.م</span>
         </div>
         ${modsText}
+        ${itemNoteHtml}
       </div>
     `;
   }).join('');
@@ -287,7 +294,8 @@ export const generateReceiptHtml = (
     order.paymentMethod === 'CARD' ? 'بطاقة دفع' : (order.paymentMethod || 'نقدي')
   );
 
-  const hasCustomerInfo = config.showCustomerName || config.showCustomerPhone || config.showDeliveryAddress || order.notes || order.orderNotes;
+  const rawOrderNotes = String(order.notes || order.orderNotes || '').trim();
+  const hasCustomerInfo = config.showCustomerName || config.showCustomerPhone || config.showDeliveryAddress || Boolean(order.paymentSenderPhone);
   const customerCardHtml = hasCustomerInfo ? `
     <div class="customer-card">
       ${config.showCustomerName ? `<div><strong>العميل:</strong> ${escapeHtml(order.customerName || 'عميل')}</div>` : ''}
@@ -295,10 +303,13 @@ export const generateReceiptHtml = (
       ${config.showDeliveryAddress && order.orderType === 'DELIVERY' && order.deliveryZoneName ? `<div><strong>منطقة التوصيل:</strong> ${escapeHtml(order.deliveryZoneName)}</div>` : ''}
       ${config.showDeliveryAddress && order.orderType === 'DELIVERY' && order.addressText ? `<div><strong>العنوان:</strong> ${escapeHtml(getDisplayAddress(order.addressText, 'مقر العميل'))}</div>` : ''}
       ${order.paymentSenderPhone ? `<div><strong>رقم المحول منه:</strong> ${escapeHtml(order.paymentSenderPhone)}</div>` : ''}
-      ${(order.notes || order.orderNotes) ? `
-        <div style="${config.highlightCustomerNotes ? 'margin-top: 4px; padding: 4px; border: 2px solid #000; background: #fff; font-weight: 900; font-size: 12px;' : 'font-weight: 900; margin-top: 2px;'}">
-          <strong>ملاحظات:</strong> ${escapeHtml(order.notes || order.orderNotes)}
-        </div>` : ''}
+    </div>
+  ` : '';
+
+  const orderNotesHtml = rawOrderNotes ? `
+    <div style="margin: 6px 0; padding: 5px 6px; text-align: right; ${config.highlightCustomerNotes ? 'border: 2px solid #000; background: #fff; font-weight: 900; font-size: 12px;' : 'border: 1px dashed #000; font-weight: 800; font-size: 11px;'}">
+      <div style="font-weight: 900; margin-bottom: 2px;">📝 ملاحظات الطلب:</div>
+      <div style="white-space: pre-wrap; word-break: break-word;">${escapeHtml(rawOrderNotes)}</div>
     </div>
   ` : '';
 
@@ -484,6 +495,7 @@ export const generateReceiptHtml = (
             </div>
             `}
             ${itemsHtml}
+            ${orderNotesHtml}
           </div>
 
           <div class="dashed"></div>
@@ -636,6 +648,7 @@ export const printTestReceipt = (branchName: string, customConfig?: Partial<Rece
         quantity: 1,
         totalPrice: 85,
         sizeName: 'وسط',
+        notes: 'بدون بصل - زيادة صوص',
         selectedModifiers: JSON.stringify([{ optionName: 'جبنة شيدر إضافية', price: 15 }])
       },
       {

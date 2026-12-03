@@ -139,40 +139,10 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
 }) => {
   return (
     <>
-              {/* ملخص مصغر للأصناف عند فتح شاشة الطلب دون إظهار تفاصيل الأصناف بالكامل */}
-              <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center font-bold text-base shrink-0">
-                    🛍️
-                  </div>
-                  <div className="min-w-0">
-                    <span className="font-black text-xs sm:text-sm text-slate-900 block truncate">
-                      {cart.reduce((acc: any, i: any) => acc + i.quantity, 0)} أصناف في السلة
-                    </span>
-                    <span className="text-[11px] text-indigo-700 font-bold font-mono block">
-                      المجموع الفرعي: {subtotal} ج.م
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-xl border border-indigo-200/70 transition-all active:scale-95 shrink-0 flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>تعديل السلة</span>
-                </button>
-              </div>
-
-              {/* 2. طريقة وتوقيت الاستلام */}
-          <section className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
+          {/* طريقة وتوقيت الاستلام */}
+          <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-black text-[11px] flex items-center justify-center">
-                  2
-                </span>
-                <h4 className="text-xs font-black text-slate-800">طريقة وتوقيت الاستلام</h4>
-              </div>
+              <h4 className="text-xs font-black text-slate-800">طريقة وتوقيت الاستلام</h4>
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                   isBranchOffline
@@ -417,19 +387,14 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
             )}
           </section>
 
-          {/* 3. موقع وعنوان التوصيل المطور (واضح وسهل بدون تكرار) */}
+          {/* موقع وعنوان التوصيل المطور */}
           {orderType === 'DELIVERY' && (
-            <section className="bg-white p-3.5 sm:p-4 rounded-2xl border-2 border-indigo-100 shadow-2xs space-y-3.5">
+            <section className="pt-3 border-t border-slate-100 space-y-3.5">
               {/* رأس القسم */}
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-5 h-5 rounded-full bg-indigo-600 text-white font-black text-[11px] flex items-center justify-center shrink-0">
-                    3
-                  </span>
-                  <h4 className="text-xs sm:text-sm font-black text-slate-900 truncate">
-                    عنوان وموقع التوصيل *
-                  </h4>
-                </div>
+                <h4 className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                  عنوان وموقع التوصيل *
+                </h4>
                 {currentAddressCoords ? (
                   <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -462,7 +427,7 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className={`text-xs sm:text-sm font-bold truncate ${isZoneSelectionMissing ? 'text-amber-900 font-black' : 'text-slate-900'}`}>
-                        {selectedZone ? cleanZoneName(selectedZone.name) : '⚠️ -- برجاء اختيار المنطقة * --'}
+                        {selectedZone ? cleanZoneName(selectedZone.name) : 'يرجى اختيار المنطقة'}
                       </span>
                       {selectedZone && (
                         <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md shrink-0">
@@ -473,10 +438,10 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
                     <ChevronDown className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition-colors shrink-0" />
                   </button>
 
-                  {autoDetectedZoneName && (
-                    <div className="text-[10px] text-emerald-800 font-bold flex items-center gap-1.5 bg-emerald-50/80 border border-emerald-200/80 px-2.5 py-1.5 rounded-xl animate-fadeIn">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                      <span>تم اختيار منطقة ({autoDetectedZoneName}) تلقائياً حسب موقعك</span>
+                  {autoDetectedZoneName && !selectedZone && (
+                    <div className="text-[10px] text-indigo-800 font-bold flex items-center gap-1.5 bg-indigo-50/80 border border-indigo-200/80 px-2.5 py-1.5 rounded-xl animate-fadeIn">
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
+                      <span>أقرب منطقة مقترحة لموقعك: ({autoDetectedZoneName}) — اضغط أعلاه للاختيار</span>
                     </div>
                   )}
                 </div>

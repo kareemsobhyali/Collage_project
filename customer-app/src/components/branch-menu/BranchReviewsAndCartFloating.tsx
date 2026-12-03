@@ -196,18 +196,6 @@ export const BranchReviewsAndCartFloating: React.FC<any> = ({
           <button
             type="button"
             onClick={() => {
-              if (isOutOfDeliveryZone) {
-                alert(`عذراً، هذا المطعم يقع خارج نطاق التوصيل لموقعك الحالي (${zoneCheck.distKm.toFixed(1)} كم • الحد الأقصى للنطاق: ${zoneCheck.radiusKm} كم). لا يمكن إتمام الطلب.`);
-                return;
-              }
-              if (!isBranchOpen) {
-                alert(
-                  branch.operationalStatus === 'BUSY'
-                    ? `عذراً، لا يمكن إتمام الطلب الآن لأن الفرع في فترة إغلاق مؤقتة.\nسيعاد الفتح تلقائياً بعد ${formatCountdown(secondsLeft)}.`
-                    : 'المطعم مغلق حالياً'
-                );
-                return;
-              }
               onOpenCart();
             }}
             className={`group flex items-center gap-2.5 pl-3.5 sm:pl-4 pr-2.5 py-2 sm:py-2.5 rounded-full shadow-[0_12px_32px_rgba(79,70,229,0.38)] border backdrop-blur-md active:scale-90 hover:scale-105 transition-all duration-200 cursor-pointer ${

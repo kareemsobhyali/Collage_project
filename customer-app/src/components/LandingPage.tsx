@@ -27,6 +27,7 @@ interface LandingPageProps {
   branches: any[];
   onSelectBranch: (branch: any) => void;
   user?: any | null;
+  globalLoyaltyEnabled?: boolean;
   onOpenAuth?: () => void;
   onOpenMyOrders?: () => void;
   onOpenProfile?: () => void;
@@ -35,6 +36,7 @@ interface LandingPageProps {
 export const LandingPage: React.FC<LandingPageProps> = ({
   branches = [],
   onSelectBranch,
+  globalLoyaltyEnabled = false,
 }) => {
   const [copiedBranchId, setCopiedBranchId] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -287,9 +289,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shadow-2xs group-hover:scale-105 transition-transform">
               <Wallet className="w-5 h-5" />
             </div>
-            <h3 className="text-sm font-black text-slate-900 group-hover:text-amber-600 transition-colors">محفظة رقمية واسترداد نقدي (Cashback)</h3>
+            <h3 className="text-sm font-black text-slate-900 group-hover:text-amber-600 transition-colors">
+              {globalLoyaltyEnabled ? 'محفظة رقمية واسترداد نقدي (Cashback)' : 'محفظة رقمية وخصومات فورية'}
+            </h3>
             <p className="text-xs text-slate-600 leading-relaxed font-normal">
-              اكسب نقاط ولاء ورصيداً نقدياً مع كل طلب ناجح، واستخدمه كخصم مباشر أو رصيد لشراء وجباتك التالية بكل سهولة وأمان.
+              {globalLoyaltyEnabled
+                ? 'اكسب نقاط ولاء ورصيداً نقدياً مع كل طلب ناجح، واستخدمه كخصم مباشر أو رصيد لشراء وجباتك التالية بكل سهولة وأمان.'
+                : 'استفد من كوبونات الخصم والرصيد الرقمي في محفظتك للشراء والخصم الفوري في طلباتك بكل سهولة وأمان.'}
             </p>
           </div>
 

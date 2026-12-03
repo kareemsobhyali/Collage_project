@@ -78,6 +78,8 @@ import { CheckoutDeliveryAndAddressSection } from './checkout/CheckoutDeliveryAn
 import { CheckoutPaymentAndPromoSection } from './checkout/CheckoutPaymentAndPromoSection';
 import { FinalOrderConfirmationStep } from './checkout/FinalOrderConfirmationStep';
 import { DeliveryZonePickerModal } from './checkout/DeliveryZonePickerModal';
+import { CheckoutAccordionSection } from './checkout/CheckoutAccordionSection';
+import { CheckoutCartItemsSection } from './checkout/CheckoutCartItemsSection';
 
 export { checkIsTimeInBranchHours, checkIsFreeDeliveryValid };
 
@@ -257,6 +259,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   const [useWallet, setUseWallet] = useState(false);
   const [walletBalance, setWalletBalance] = useState<number>(user?.walletBalance || 0);
   const [loyaltyPoints, setLoyaltyPoints] = useState<number>(user?.loyaltyPoints || 0);
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState<boolean>(false);
   const [pointsRedemptionRate, setPointsRedemptionRate] = useState<number>(1);
   const [pointsPerPound, setPointsPerPound] = useState<number>(0.1);
   const [convertingPoints, setConvertingPoints] = useState(false);
@@ -270,6 +273,19 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   const [editingItemNoteIdx, setEditingItemNoteIdx] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // نظام الأقسام القابلة للطي والتوسيع مع التنقل السريع بزر "التالي"
+  type CheckoutSectionId = 'CART' | 'DELIVERY' | 'PAYMENT' | 'SUMMARY';
+  const [openSections, setOpenSections] = useState<Record<CheckoutSectionId, boolean>>({
+    CART: true,
+    DELIVERY: false,
+    PAYMENT: false,
+    SUMMARY: false,
+  });
+  const cartSectionRef = useRef<HTMLDivElement | null>(null);
+  const deliverySectionRef = useRef<HTMLDivElement | null>(null);
+  const paymentSectionRef = useRef<HTMLDivElement | null>(null);
+  const summarySectionRef = useRef<HTMLDivElement | null>(null);
 
   // نظام إتمام الطلب على خطوتين مع عد تنازلي لتأكيد الطلب
   const [checkoutStep, setCheckoutStep] = useState<'DETAILS' | 'CONFIRM'>('DETAILS');
@@ -475,11 +491,14 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
           if (w) {
             setWalletBalance(w.walletBalance ?? 0);
             setLoyaltyPoints(w.loyaltyPoints ?? 0);
-            if (w.settings?.pointsRedemptionRate) {
-              setPointsRedemptionRate(Number(w.settings.pointsRedemptionRate) || 1);
-            }
-            if (w.settings?.pointsPerPound) {
-              setPointsPerPound(Number(w.settings.pointsPerPound) || 0.1);
+            if (w.settings) {
+              setLoyaltyEnabled(Boolean(w.settings.enabled));
+              if (w.settings.pointsRedemptionRate) {
+                setPointsRedemptionRate(Number(w.settings.pointsRedemptionRate) || 1);
+              }
+              if (w.settings.pointsPerPound) {
+                setPointsPerPound(Number(w.settings.pointsPerPound) || 0.1);
+              }
             }
           }
         })
@@ -489,11 +508,14 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     api
       .getPublicLoyaltySettings()
       .then((s) => {
-        if (s?.pointsPerPound) {
-          setPointsPerPound(Number(s.pointsPerPound) || 0.1);
-        }
-        if (s?.pointsRedemptionRate) {
-          setPointsRedemptionRate(Number(s.pointsRedemptionRate) || 1);
+        if (s) {
+          setLoyaltyEnabled(Boolean(s.enabled));
+          if (s.pointsPerPound) {
+            setPointsPerPound(Number(s.pointsPerPound) || 0.1);
+          }
+          if (s.pointsRedemptionRate) {
+            setPointsRedemptionRate(Number(s.pointsRedemptionRate) || 1);
+          }
         }
       })
       .catch(() => {});
@@ -555,12 +577,10 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     }
   };
 
-  // Custom Delivery Zones
+  // Custom Delivery Zones (يبدأ دائماً غير محدد ليختار العميل بنفسه من القائمة)
   const hasZones =
     (branch.deliveryType === 'ZONES' || isManualZones) && branch.deliveryZones && branch.deliveryZones.length > 0;
-  const [selectedZoneId, setSelectedZoneId] = useState<string>(
-    hasZones && !isManualZones ? branch.deliveryZones[0].id : ''
-  );
+  const [selectedZoneId, setSelectedZoneId] = useState<string>('');
   const [isZoneModalOpen, setIsZoneModalOpen] = useState(false);
   const [zoneSearchQuery, setZoneSearchQuery] = useState('');
   const [autoDetectedZoneName, setAutoDetectedZoneName] = useState<string | null>(null);
@@ -590,15 +610,18 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   }, [branch.deliveryZones, zoneSearchQuery]);
 
   const selectedZone = useMemo(() => {
-    if (!hasZones) return null;
-    return branch.deliveryZones.find((z: any) => z.id === selectedZoneId) || (isManualZones ? null : branch.deliveryZones[0]);
-  }, [hasZones, isManualZones, branch.deliveryZones, selectedZoneId]);
+    if (!hasZones || !selectedZoneId) return null;
+    return branch.deliveryZones.find((z: any) => z.id === selectedZoneId) || null;
+  }, [hasZones, branch.deliveryZones, selectedZoneId]);
 
-  const isZoneSelectionMissing = orderType === 'DELIVERY' && isManualZones && !selectedZone;
+  const isZoneSelectionMissing = orderType === 'DELIVERY' && hasZones && !selectedZone;
 
-  // مطابقة منطقة التوصيل الأقرب تلقائياً عند تحديد موقع العميل بالـ GPS أو اكتشاف اسم المنطقة مع مراعاة النطاق والاتجاهات
+  // اقتراح المنطقة الأقرب كملاحظة إرشادية فقط بدون تحديدها تلقائياً حتى يفتح العميل القائمة ويختار بنفسه
   useEffect(() => {
-    if (!hasZones || isManualZones || !capturedCoords || !branch.deliveryZones?.length) return;
+    if (!hasZones || isManualZones || !capturedCoords || !branch.deliveryZones?.length) {
+      setAutoDetectedZoneName(null);
+      return;
+    }
 
     let bestZoneId: string | null = null;
     let minDistance = Infinity;
@@ -618,14 +641,13 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
       }
     }
 
-    if (bestZoneId && bestZoneId !== selectedZoneId) {
-      setSelectedZoneId(bestZoneId);
+    if (bestZoneId) {
       const targetZone = branch.deliveryZones.find((z: any) => z.id === bestZoneId);
-      if (targetZone) {
-        setAutoDetectedZoneName(cleanZoneName(targetZone.name));
-      }
+      setAutoDetectedZoneName(targetZone ? cleanZoneName(targetZone.name) : null);
+    } else {
+      setAutoDetectedZoneName(null);
     }
-  }, [hasZones, capturedCoords, detectedPlaceLabel, branch.deliveryZones]);
+  }, [hasZones, isManualZones, capturedCoords, detectedPlaceLabel, branch.deliveryZones]);
 
   // Promo Code
   const [promoCodeInput, setPromoCodeInput] = useState('');
@@ -712,10 +734,11 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     useWallet && walletBalance > 0 ? Math.min(preWalletTotal, walletBalance) : 0;
   const total = Math.max(0, preWalletTotal - walletDiscount);
   const isBranchCashback = Boolean(branch?.cashbackEnabled && (branch?.cashbackPercentage ?? 0) > 0);
+  const isPointsFeatureEnabled = Boolean(loyaltyEnabled) && isBranchCashback;
   const branchCashbackPct = Number(branch?.cashbackPercentage || 0);
-  const pointsToEarn = isBranchCashback
+  const pointsToEarn = isPointsFeatureEnabled
     ? Math.floor(subtotal * (branchCashbackPct / 100))
-    : (pointsPerPound > 0 ? Math.floor(subtotal * pointsPerPound) : 0);
+    : 0;
 
   const isPhoneValid = /^01[0125][0-9]{8}$/.test(customerPhone.trim());
   const cleanEgyptianPhoneInput = (val: string) => {
@@ -918,6 +941,90 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     );
   };
 
+  const toggleSection = (id: CheckoutSectionId) => {
+    setOpenSections((prev: Record<CheckoutSectionId, boolean>) => ({
+      ...prev,
+      [id]: !prev[id],
+    }));
+  };
+
+  const openOnlySection = (id: CheckoutSectionId) => {
+    setOpenSections({
+      CART: id === 'CART',
+      DELIVERY: id === 'DELIVERY',
+      PAYMENT: id === 'PAYMENT',
+      SUMMARY: id === 'SUMMARY',
+    });
+    const refMap: Record<CheckoutSectionId, React.RefObject<HTMLDivElement | null>> = {
+      CART: cartSectionRef,
+      DELIVERY: deliverySectionRef,
+      PAYMENT: paymentSectionRef,
+      SUMMARY: summarySectionRef,
+    };
+    requestAnimationFrame(() => {
+      refMap[id]?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
+  const handleNextFromSection = (id: CheckoutSectionId) => {
+    setError(null);
+    if (id === 'CART') {
+      if (cart.length === 0) return;
+      openOnlySection('DELIVERY');
+      return;
+    }
+
+    if (id === 'DELIVERY') {
+      if (orderType === 'DELIVERY') {
+        if (hasZones && !selectedZone) {
+          setError('يرجى اختيار منطقة التوصيل أولاً من القائمة المتاحة');
+          setIsZoneModalOpen(true);
+          return;
+        }
+        const rawAddr = isUsingSavedAddress ? addressText : composedNewAddressDetails;
+        if (!cleanAddressText(rawAddr).trim()) {
+          setError('يرجى كتابة عنوان التوصيل أو اختيار عنوان محفوظ');
+          return;
+        }
+      }
+      if (isScheduled && !isScheduledTimeValid) {
+        setError(
+          `المطعم غير متاح في وقت الحجز المختار (${scheduledTime}). يرجى اختيار موعد آخر ضمن ساعات العمل.`
+        );
+        return;
+      }
+      openOnlySection('PAYMENT');
+      return;
+    }
+
+    if (id === 'PAYMENT') {
+      const requirePaymentProof = paymentConfig?.requirePaymentProof !== false;
+      if (requirePaymentProof && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && total > 0) {
+        if (paymentMethod === 'VODAFONE_CASH') {
+          const cleanSender = paymentSenderPhone.trim();
+          if (!cleanSender || !/^01[0125][0-9]{8}$/.test(cleanSender)) {
+            setError('يرجى إدخال رقم محفظة فودافون كاش صحيح مكون من 11 رقماً.');
+            return;
+          }
+          if (!paymentProofUrl.trim()) {
+            setError('يرجى رفع صورة إيصال التحويل (Screenshot) لتأكيد دفع المحفظة.');
+            return;
+          }
+        } else if (paymentMethod === 'INSTAPAY') {
+          if (!paymentSenderPhone.trim()) {
+            setError('يرجى كتابة اسم حسابك أو رقمك على إنستاباي الذي قمت بالتحويل منه.');
+            return;
+          }
+          if (!paymentProofUrl.trim()) {
+            setError('يرجى رفع صورة إيصال التحويل (Screenshot) لتأكيد دفع إنستاباي.');
+            return;
+          }
+        }
+      }
+      openOnlySection('SUMMARY');
+    }
+  };
+
   // 1. التحقق المسبق ونقل العميل إلى صفحة مراجعة وتأكيد الطلب
   const handleProceedToConfirmation = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -936,6 +1043,13 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
       return;
     }
 
+    if (orderType === 'DELIVERY' && isZoneSelectionMissing) {
+      setError('يرجى اختيار منطقة التوصيل من القائمة أولاً');
+      openOnlySection('DELIVERY');
+      setIsZoneModalOpen(true);
+      return;
+    }
+
     let finalDeliveryAddress = isUsingSavedAddress
       ? addressText.trim()
       : composedNewAddressDetails.trim();
@@ -943,6 +1057,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     if (orderType === 'DELIVERY') {
       if (!cleanAddressText(finalDeliveryAddress).trim()) {
         setError('يرجى كتابة اسم الشارع أو المنطقة أو رقم المبنى لسهولة وصول الكابتن إليك.');
+        openOnlySection('DELIVERY');
         return;
       }
 
@@ -956,6 +1071,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         setError(
           'يرجى تحديد موقعك على الخريطة أو تفعيل الـ GPS لتوجيه الكابتن بدقة (يمكنك الضغط على زر اختيار من الخريطة).'
         );
+        openOnlySection('DELIVERY');
         return;
       }
 
@@ -965,6 +1081,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         setError(
           `عذراً، موقع التوصيل يقع خارج نطاق التوصيل المحدد لهذا المطعم (${zoneCheck.distKm.toFixed(1)} كم • الحد الأقصى للنطاق: ${zoneCheck.radiusKm} كم). لا يمكن إتمام طلب التوصيل.`
         );
+        openOnlySection('DELIVERY');
         return;
       }
 
@@ -990,29 +1107,35 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         const cleanSender = paymentSenderPhone.trim();
         if (!cleanSender) {
           setError('يرجى إدخال رقم محفظة فودافون كاش التي قمت بالتحويل منها.');
+          openOnlySection('PAYMENT');
           return;
         }
         if (!/^01[0125][0-9]{8}$/.test(cleanSender)) {
           setError('يرجى إدخال رقم محفظة مصري صحيح مكون من 11 رقماً ويبدأ بـ (010, 011, 012, 015).');
+          openOnlySection('PAYMENT');
           return;
         }
         if (!paymentProofUrl.trim()) {
           setError('يرجى رفع صورة إيصال التحويل (Screenshot) لتأكيد دفع المحفظة.');
+          openOnlySection('PAYMENT');
           return;
         }
       } else if (paymentMethod === 'INSTAPAY') {
         if (!paymentSenderPhone.trim()) {
           setError('يرجى كتابة اسم حسابك أو رقمك على إنستاباي الذي قمت بالتحويل منه.');
+          openOnlySection('PAYMENT');
           return;
         }
         if (!paymentProofUrl.trim()) {
           setError('يرجى رفع صورة إيصال التحويل (Screenshot) لتأكيد دفع إنستاباي.');
+          openOnlySection('PAYMENT');
           return;
         }
       }
     } else if (!requirePaymentProof && paymentMethod === 'VODAFONE_CASH' && paymentSenderPhone.trim()) {
       if (!/^01[0125][0-9]{8}$/.test(paymentSenderPhone.trim())) {
         setError('رقم المحفظة الذي أدخلته غير صحيح. يرجى إدخال 11 رقماً يبدأ بـ (010, 011, 012, 015) أو مسح الحقل.');
+        openOnlySection('PAYMENT');
         return;
       }
     }
@@ -1117,10 +1240,12 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         notes: notes.trim() || undefined,
         deliveryZoneName:
           orderType === 'DELIVERY'
-            ? deliveryZoneName ||
-              (!isUsingSavedAddress ? streetArea.trim() : addressTitle.trim()) ||
-              detectedPlaceLabel ||
-              undefined
+            ? hasZones
+              ? deliveryZoneName || undefined
+              : deliveryZoneName ||
+                (!isUsingSavedAddress ? streetArea.trim() : addressTitle.trim()) ||
+                detectedPlaceLabel ||
+                undefined
             : undefined,
         deliveryFee: orderType === 'DELIVERY' ? deliveryFee : 0,
         paymentSenderPhone: paymentSenderPhone.trim() || undefined,
@@ -1294,132 +1419,290 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div ref={scrollContainerRef} className="p-4 sm:p-5 overflow-y-auto modal-scroll flex-1 space-y-4 pb-3 sm:pb-4">
+        <div ref={scrollContainerRef} className="p-4 sm:p-5 overflow-y-auto modal-scroll flex-1 space-y-3 pb-3 sm:pb-4">
+          {error && (
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-start gap-2 animate-fadeIn">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <span className="flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="text-rose-400 hover:text-rose-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {checkoutStep === 'DETAILS' ? (
             <>
-              <CheckoutDeliveryAndAddressSection
-                cart={cart}
-                branch={branch}
-                onClose={onClose}
-                orderType={orderType}
-                setOrderType={setOrderType}
-                isScheduled={isScheduled}
-                setIsScheduled={setIsScheduled}
-                scheduledTime={scheduledTime}
-                setScheduledTime={setScheduledTime}
-                isBranchClosedByHours={isBranchClosedByHours}
-                isBranchFullyClosed={isBranchFullyClosed}
-                isBranchOffline={isBranchOffline}
-                isBranchClosed={isBranchClosed}
-                scheduledTimePresets={scheduledTimePresets}
-                isScheduledTimeValid={isScheduledTimeValid}
-                addressText={addressText}
-                setAddressText={setAddressText}
-                addressTitle={addressTitle}
-                setAddressTitle={setAddressTitle}
-                selectedAddressId={selectedAddressId}
-                setSelectedAddressId={setSelectedAddressId}
-                isWritingNewAddress={isWritingNewAddress}
-                setIsWritingNewAddress={setIsWritingNewAddress}
-                streetArea={streetArea}
-                setStreetArea={setStreetArea}
-                setUserEditedStreet={setUserEditedStreet}
-                buildingNo={buildingNo}
-                setBuildingNo={setBuildingNo}
-                floorNo={floorNo}
-                setFloorNo={setFloorNo}
-                apartmentNo={apartmentNo}
-                setApartmentNo={setApartmentNo}
-                landmarkNote={landmarkNote}
-                setLandmarkNote={setLandmarkNote}
-                selectedLandmarkChips={selectedLandmarkChips}
-                saveLabelPreset={saveLabelPreset}
-                setSaveLabelPreset={setSaveLabelPreset}
-                customSaveLabel={customSaveLabel}
-                setCustomSaveLabel={setCustomSaveLabel}
-                setIsMapPickerOpen={setIsMapPickerOpen}
-                savedAddresses={savedAddresses}
-                deletingAddressId={deletingAddressId}
-                saveAddressToProfile={saveAddressToProfile}
-                setSaveAddressToProfile={setSaveAddressToProfile}
-                detectingGps={detectingGps}
-                capturedCoords={capturedCoords}
-                setCapturedCoords={setCapturedCoords}
-                detectedPlaceLabel={detectedPlaceLabel}
-                gpsStatusMessage={gpsStatusMessage}
-                error={error}
-                setError={setError}
-                composedNewAddressDetails={composedNewAddressDetails}
-                isUsingSavedAddress={isUsingSavedAddress}
-                deliveryZoneCheck={deliveryZoneCheck}
-                isOutOfDeliveryZone={isOutOfDeliveryZone}
-                acquireGpsLocation={acquireGpsLocation}
-                handleDeleteSavedAddress={handleDeleteSavedAddress}
-                hasZones={hasZones}
-                setIsZoneModalOpen={setIsZoneModalOpen}
-                autoDetectedZoneName={autoDetectedZoneName}
-                selectedZone={selectedZone}
-                isZoneSelectionMissing={isZoneSelectionMissing}
-                subtotal={subtotal}
-                freeDeliveryTimeActive={freeDeliveryTimeActive}
-                freeDeliveryThreshold={freeDeliveryThreshold}
-                dealsConditionMet={dealsConditionMet}
-                remainingForFreeDelivery={remainingForFreeDelivery}
-                isFreeDeliveryApplied={isFreeDeliveryApplied}
-                baseDeliveryFee={baseDeliveryFee}
-                deliveryFee={deliveryFee}
-                currentAddressCoords={currentAddressCoords}
-                handleToggleAddressChip={handleToggleAddressChip}
-              />
-              <CheckoutPaymentAndPromoSection
-                user={user}
-                onRequireAuth={onRequireAuth}
-                orderType={orderType}
-                paymentConfig={paymentConfig}
-                paymentMethod={paymentMethod}
-                setPaymentMethod={setPaymentMethod}
-                notes={notes}
-                setNotes={setNotes}
-                useWallet={useWallet}
-                setUseWallet={setUseWallet}
-                walletBalance={walletBalance}
-                loyaltyPoints={loyaltyPoints}
-                pointsRedemptionRate={pointsRedemptionRate}
-                convertingPoints={convertingPoints}
-                copiedField={copiedField}
-                error={error}
-                setError={setError}
-                handleQuickConvertPoints={handleQuickConvertPoints}
-                promoCodeInput={promoCodeInput}
-                setPromoCodeInput={setPromoCodeInput}
-                appliedPromo={appliedPromo}
-                promoLoading={promoLoading}
-                promoError={promoError}
-                setPromoError={setPromoError}
-                paymentSenderPhone={paymentSenderPhone}
-                setPaymentSenderPhone={setPaymentSenderPhone}
-                paymentProofUrl={paymentProofUrl}
-                setPaymentProofUrl={setPaymentProofUrl}
-                uploadingProof={uploadingProof}
-                subtotal={subtotal}
-                isFreeDeliveryApplied={isFreeDeliveryApplied}
-                baseDeliveryFee={baseDeliveryFee}
-                deliveryZoneName={deliveryZoneName}
-                deliveryFee={deliveryFee}
-                discount={discount}
-                preWalletTotal={preWalletTotal}
-                walletDiscount={walletDiscount}
-                total={total}
-                isBranchCashback={isBranchCashback}
-                branchCashbackPct={branchCashbackPct}
-                pointsToEarn={pointsToEarn}
-                cleanEgyptianPhoneInput={cleanEgyptianPhoneInput}
-                isSenderPhoneValid={isSenderPhoneValid}
-                handleCopyText={handleCopyText}
-                handleApplyPromoCode={handleApplyPromoCode}
-                handleRemovePromo={handleRemovePromo}
-                handleProofUpload={handleProofUpload}
-              />
+              {/* 1. سلة المشتريات والأصناف */}
+              <CheckoutAccordionSection
+                sectionRef={cartSectionRef}
+                stepNumber={1}
+                title="أصناف السلة"
+                summary={`${cart.reduce((acc: number, i: any) => acc + (Number(i.quantity) || 1), 0)} أصناف • ${subtotal} ج.م`}
+                isOpen={openSections.CART}
+                isCompleted={cart.length > 0 && !openSections.CART}
+                onToggle={() => toggleSection('CART')}
+                nextLabel="التالي: الاستلام والعنوان"
+                onNext={() => handleNextFromSection('CART')}
+              >
+                <CheckoutCartItemsSection
+                  cart={cart}
+                  subtotal={subtotal}
+                  editingItemNoteIdx={editingItemNoteIdx}
+                  setEditingItemNoteIdx={setEditingItemNoteIdx}
+                  handleUpdateQuantity={handleUpdateQuantity}
+                  handleRemoveItem={handleRemoveItem}
+                  handleUpdateItemNote={handleUpdateItemNote}
+                  onAddMoreItems={onClose}
+                />
+              </CheckoutAccordionSection>
+
+              {/* 2. طريقة الاستلام والعنوان والمنطقة */}
+              <CheckoutAccordionSection
+                sectionRef={deliverySectionRef}
+                stepNumber={2}
+                title="الاستلام والعنوان"
+                summary={
+                  orderType === 'PICKUP'
+                    ? `استلام من الفرع${isScheduled && scheduledTime ? ` (${scheduledTime})` : ''}`
+                    : isZoneSelectionMissing
+                    ? 'يرجى اختيار منطقة التوصيل *'
+                    : deliveryZoneName
+                    ? `توصيل • ${deliveryZoneName}`
+                    : cleanAddressText(isUsingSavedAddress ? addressText : composedNewAddressDetails).trim() ||
+                      'يرجى تحديد عنوان التوصيل *'
+                }
+                isOpen={openSections.DELIVERY}
+                hasWarning={
+                  orderType === 'DELIVERY' &&
+                  (isZoneSelectionMissing ||
+                    !cleanAddressText(isUsingSavedAddress ? addressText : composedNewAddressDetails).trim())
+                }
+                isCompleted={
+                  orderType === 'PICKUP' ||
+                  (!isZoneSelectionMissing &&
+                    Boolean(cleanAddressText(isUsingSavedAddress ? addressText : composedNewAddressDetails).trim()))
+                }
+                onToggle={() => toggleSection('DELIVERY')}
+                nextLabel="التالي: الدفع والملاحظات"
+                onNext={() => handleNextFromSection('DELIVERY')}
+              >
+                <CheckoutDeliveryAndAddressSection
+                  cart={cart}
+                  branch={branch}
+                  onClose={onClose}
+                  orderType={orderType}
+                  setOrderType={setOrderType}
+                  isScheduled={isScheduled}
+                  setIsScheduled={setIsScheduled}
+                  scheduledTime={scheduledTime}
+                  setScheduledTime={setScheduledTime}
+                  isBranchClosedByHours={isBranchClosedByHours}
+                  isBranchFullyClosed={isBranchFullyClosed}
+                  isBranchOffline={isBranchOffline}
+                  isBranchClosed={isBranchClosed}
+                  scheduledTimePresets={scheduledTimePresets}
+                  isScheduledTimeValid={isScheduledTimeValid}
+                  addressText={addressText}
+                  setAddressText={setAddressText}
+                  addressTitle={addressTitle}
+                  setAddressTitle={setAddressTitle}
+                  selectedAddressId={selectedAddressId}
+                  setSelectedAddressId={setSelectedAddressId}
+                  isWritingNewAddress={isWritingNewAddress}
+                  setIsWritingNewAddress={setIsWritingNewAddress}
+                  streetArea={streetArea}
+                  setStreetArea={setStreetArea}
+                  setUserEditedStreet={setUserEditedStreet}
+                  buildingNo={buildingNo}
+                  setBuildingNo={setBuildingNo}
+                  floorNo={floorNo}
+                  setFloorNo={setFloorNo}
+                  apartmentNo={apartmentNo}
+                  setApartmentNo={setApartmentNo}
+                  landmarkNote={landmarkNote}
+                  setLandmarkNote={setLandmarkNote}
+                  selectedLandmarkChips={selectedLandmarkChips}
+                  saveLabelPreset={saveLabelPreset}
+                  setSaveLabelPreset={setSaveLabelPreset}
+                  customSaveLabel={customSaveLabel}
+                  setCustomSaveLabel={setCustomSaveLabel}
+                  setIsMapPickerOpen={setIsMapPickerOpen}
+                  savedAddresses={savedAddresses}
+                  deletingAddressId={deletingAddressId}
+                  saveAddressToProfile={saveAddressToProfile}
+                  setSaveAddressToProfile={setSaveAddressToProfile}
+                  detectingGps={detectingGps}
+                  capturedCoords={capturedCoords}
+                  setCapturedCoords={setCapturedCoords}
+                  detectedPlaceLabel={detectedPlaceLabel}
+                  gpsStatusMessage={gpsStatusMessage}
+                  error={error}
+                  setError={setError}
+                  composedNewAddressDetails={composedNewAddressDetails}
+                  isUsingSavedAddress={isUsingSavedAddress}
+                  deliveryZoneCheck={deliveryZoneCheck}
+                  isOutOfDeliveryZone={isOutOfDeliveryZone}
+                  acquireGpsLocation={acquireGpsLocation}
+                  handleDeleteSavedAddress={handleDeleteSavedAddress}
+                  hasZones={hasZones}
+                  setIsZoneModalOpen={setIsZoneModalOpen}
+                  autoDetectedZoneName={autoDetectedZoneName}
+                  selectedZone={selectedZone}
+                  isZoneSelectionMissing={isZoneSelectionMissing}
+                  subtotal={subtotal}
+                  freeDeliveryTimeActive={freeDeliveryTimeActive}
+                  freeDeliveryThreshold={freeDeliveryThreshold}
+                  dealsConditionMet={dealsConditionMet}
+                  remainingForFreeDelivery={remainingForFreeDelivery}
+                  isFreeDeliveryApplied={isFreeDeliveryApplied}
+                  baseDeliveryFee={baseDeliveryFee}
+                  deliveryFee={deliveryFee}
+                  currentAddressCoords={currentAddressCoords}
+                  handleToggleAddressChip={handleToggleAddressChip}
+                />
+              </CheckoutAccordionSection>
+
+              {/* 3. الدفع والخصم والملاحظات */}
+              <CheckoutAccordionSection
+                sectionRef={paymentSectionRef}
+                stepNumber={3}
+                title="الدفع والخصم والملاحظات"
+                summary={
+                  (paymentMethod === 'CASH'
+                    ? 'كاش عند الاستلام'
+                    : paymentMethod === 'VODAFONE_CASH'
+                    ? 'فودافون كاش'
+                    : paymentMethod === 'INSTAPAY'
+                    ? 'إنستاباي'
+                    : 'بطاقة بنكية') +
+                  (appliedPromo ? ` • كوبون ${appliedPromo.code}` : '') +
+                  (notes.trim() ? ' • توجد ملاحظات' : '')
+                }
+                isOpen={openSections.PAYMENT}
+                isCompleted={Boolean(paymentMethod)}
+                onToggle={() => toggleSection('PAYMENT')}
+                nextLabel="التالي: ملخص الفاتورة"
+                onNext={() => handleNextFromSection('PAYMENT')}
+              >
+                <CheckoutPaymentAndPromoSection
+                  user={user}
+                  onRequireAuth={onRequireAuth}
+                  orderType={orderType}
+                  paymentConfig={paymentConfig}
+                  paymentMethod={paymentMethod}
+                  setPaymentMethod={setPaymentMethod}
+                  notes={notes}
+                  setNotes={setNotes}
+                  useWallet={useWallet}
+                  setUseWallet={setUseWallet}
+                  walletBalance={walletBalance}
+                  loyaltyPoints={loyaltyPoints}
+                  pointsRedemptionRate={pointsRedemptionRate}
+                  convertingPoints={convertingPoints}
+                  copiedField={copiedField}
+                  error={error}
+                  setError={setError}
+                  handleQuickConvertPoints={handleQuickConvertPoints}
+                  promoCodeInput={promoCodeInput}
+                  setPromoCodeInput={setPromoCodeInput}
+                  appliedPromo={appliedPromo}
+                  promoLoading={promoLoading}
+                  promoError={promoError}
+                  setPromoError={setPromoError}
+                  paymentSenderPhone={paymentSenderPhone}
+                  setPaymentSenderPhone={setPaymentSenderPhone}
+                  paymentProofUrl={paymentProofUrl}
+                  setPaymentProofUrl={setPaymentProofUrl}
+                  uploadingProof={uploadingProof}
+                  subtotal={subtotal}
+                  isFreeDeliveryApplied={isFreeDeliveryApplied}
+                  baseDeliveryFee={baseDeliveryFee}
+                  deliveryZoneName={deliveryZoneName}
+                  deliveryFee={deliveryFee}
+                  discount={discount}
+                  preWalletTotal={preWalletTotal}
+                  walletDiscount={walletDiscount}
+                  total={total}
+                  isBranchCashback={isBranchCashback}
+                  branchCashbackPct={branchCashbackPct}
+                  pointsToEarn={pointsToEarn}
+                  isPointsFeatureEnabled={isPointsFeatureEnabled}
+                  showSummary={false}
+                  cleanEgyptianPhoneInput={cleanEgyptianPhoneInput}
+                  isSenderPhoneValid={isSenderPhoneValid}
+                  handleCopyText={handleCopyText}
+                  handleApplyPromoCode={handleApplyPromoCode}
+                  handleRemovePromo={handleRemovePromo}
+                  handleProofUpload={handleProofUpload}
+                />
+              </CheckoutAccordionSection>
+
+              {/* 4. ملخص الفاتورة */}
+              <CheckoutAccordionSection
+                sectionRef={summarySectionRef}
+                stepNumber={4}
+                title="ملخص الفاتورة"
+                summary={`الإجمالي النهائي: ${total} ج.م`}
+                isOpen={openSections.SUMMARY}
+                isCompleted={openSections.SUMMARY}
+                onToggle={() => toggleSection('SUMMARY')}
+              >
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/70 space-y-1.5 text-xs">
+                  <div className="flex justify-between text-slate-600">
+                    <span>المجموع الفرعي:</span>
+                    <span className="font-bold font-mono">{subtotal} ج.م</span>
+                  </div>
+                  {orderType === 'DELIVERY' && (
+                    <div className="flex justify-between items-center text-slate-600">
+                      <span>
+                        رسوم التوصيل{deliveryZoneName ? ` (${deliveryZoneName})` : ''}:
+                      </span>
+                      {isFreeDeliveryApplied ? (
+                        <div className="flex items-center gap-1.5">
+                          {baseDeliveryFee > 0 && (
+                            <span className="line-through text-[11px] text-slate-400 font-mono">
+                              {baseDeliveryFee} ج.م
+                            </span>
+                          )}
+                          <span className="font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-xs">
+                            مجاناً ✨
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="font-bold font-mono">{deliveryFee} ج.م</span>
+                      )}
+                    </div>
+                  )}
+                  {appliedPromo && (
+                    <div className="flex justify-between text-emerald-600 font-bold">
+                      <span>خصم الكوبون ({appliedPromo.code}):</span>
+                      <span className="font-mono">-{discount} ج.م</span>
+                    </div>
+                  )}
+                  {walletDiscount > 0 && (
+                    <div className="flex justify-between text-indigo-600 font-bold">
+                      <span>خصم المحفظة:</span>
+                      <span className="font-mono">-{walletDiscount} ج.م</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-sm font-black text-slate-900 border-t border-slate-200 pt-2">
+                    <span>الإجمالي المطلوب سداده:</span>
+                    <span className="text-indigo-700 font-mono text-base">{total} ج.م</span>
+                  </div>
+                  {isPointsFeatureEnabled && pointsToEarn > 0 && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-amber-800 font-bold bg-amber-50 px-2.5 py-1.5 rounded-xl border border-amber-200/80 mt-2">
+                      <Gift className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>
+                        ستكسب <strong>+{pointsToEarn} نقطة {isBranchCashback ? `كاش باك (${branchCashbackPct}%)` : 'ولاء'}</strong> فور إتمام الطلب
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </CheckoutAccordionSection>
             </>
           ) : (
             <FinalOrderConfirmationStep
@@ -1447,6 +1730,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               isBranchCashback={isBranchCashback}
               branchCashbackPct={branchCashbackPct}
               pointsToEarn={pointsToEarn}
+              isPointsFeatureEnabled={isPointsFeatureEnabled}
             />
           )}
         </div>
@@ -1502,7 +1786,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                     {isOutOfDeliveryZone
                       ? 'المطعم خارج نطاق التوصيل'
                       : isZoneSelectionMissing
-                      ? 'برجاء اختيار منطقة التوصيل *'
+                      ? 'يرجى اختيار منطقة التوصيل *'
                       : branch.isActive === false
                       ? 'المطعم موقوف حالياً'
                       : isBranchFullyClosed

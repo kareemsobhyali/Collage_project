@@ -21,6 +21,7 @@ interface MyOrdersModalProps {
   onSelectOrderToTrack: (order: any) => void;
   onReorder?: (order: any) => void;
   onClose: () => void;
+  globalLoyaltyEnabled?: boolean;
 }
 
 // دالة حساب مدة استغراق الطلب السابق
@@ -106,7 +107,12 @@ const getPaymentMethodInfo = (method: string) => {
   }
 };
 
-export const MyOrdersModal: React.FC<MyOrdersModalProps> = ({ onSelectOrderToTrack, onReorder, onClose }) => {
+export const MyOrdersModal: React.FC<MyOrdersModalProps> = ({
+  onSelectOrderToTrack,
+  onReorder,
+  onClose,
+  globalLoyaltyEnabled,
+}) => {
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -308,7 +314,11 @@ export const MyOrdersModal: React.FC<MyOrdersModalProps> = ({ onSelectOrderToTra
                           محفظة -{order.walletDiscount} ج.م
                         </span>
                       ) : null}
-                      {order.pointsEarned && order.pointsEarned > 0 && order.status !== 'REJECTED' ? (
+                      {globalLoyaltyEnabled !== false &&
+                      Boolean(order?.branch?.cashbackEnabled) &&
+                      order.pointsEarned &&
+                      order.pointsEarned > 0 &&
+                      order.status !== 'REJECTED' ? (
                         <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200/60 px-1.5 py-0.5 rounded-md flex items-center gap-0.5">
                           <span>+{order.pointsEarned} نقطة</span>
                           <span>🎁</span>

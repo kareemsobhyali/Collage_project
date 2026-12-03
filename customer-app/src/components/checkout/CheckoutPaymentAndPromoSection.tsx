@@ -105,6 +105,8 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
   isBranchCashback,
   branchCashbackPct,
   pointsToEarn,
+  isPointsFeatureEnabled = false,
+  showSummary = true,
   cleanEgyptianPhoneInput,
   isSenderPhoneValid,
   handleCopyText,
@@ -114,14 +116,9 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
 }) => {
   return (
     <>
-          {/* 3 أو 4. طريقة الدفع والخصومات */}
-          <section className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
-            <div className="flex items-center gap-1.5">
-              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-black text-[11px] flex items-center justify-center">
-                {orderType === 'DELIVERY' ? '4' : '3'}
-              </span>
-              <h4 className="text-xs font-black text-slate-800">طريقة الدفع</h4>
-            </div>
+          {/* طريقة الدفع والخصومات */}
+          <section className="space-y-3">
+            <h4 className="text-xs font-black text-slate-800">طريقة الدفع</h4>
 
             <div className="space-y-2">
               {paymentConfig?.cashEnabled && (
@@ -470,7 +467,7 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
             </div>
 
             {/* المحفظة ونقاط الولاء */}
-            {user && (
+            {user && (isPointsFeatureEnabled || walletBalance > 0) && (
               <div className="p-3 rounded-2xl bg-gradient-to-l from-indigo-50/90 via-purple-50/70 to-amber-50/70 border border-indigo-200/70 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -479,16 +476,20 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="text-xs font-black text-slate-900">
-                        المحفظة ونقاط الولاء
+                        {isPointsFeatureEnabled ? 'المحفظة ونقاط الولاء' : 'المحفظة النقدية'}
                       </div>
                       <div className="text-[11px] text-slate-600 font-bold truncate">
-                        رصيدك: <strong className="text-indigo-700 font-mono">{walletBalance.toFixed(0)} ج.م</strong> •
-                        نقاطك: <strong className="text-amber-600 font-mono">{loyaltyPoints} نقطة</strong>
+                        رصيدك: <strong className="text-indigo-700 font-mono">{walletBalance.toFixed(0)} ج.م</strong>
+                        {isPointsFeatureEnabled && (
+                          <>
+                            {' '}• نقاطك: <strong className="text-amber-600 font-mono">{loyaltyPoints} نقطة</strong>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
 
-                  {loyaltyPoints > 0 && (
+                  {isPointsFeatureEnabled && loyaltyPoints > 0 && (
                     <button
                       type="button"
                       disabled={convertingPoints}
@@ -519,16 +520,18 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
                   </label>
                 )}
 
-                <div className="flex items-center gap-1.5 text-[10px] text-indigo-800 font-bold bg-white/70 px-2.5 py-1 rounded-xl border border-indigo-100/80">
-                  <Gift className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  <span>
-                    ستكسب <strong>+{pointsToEarn} نقطة {isBranchCashback ? `كاش باك (${branchCashbackPct}%)` : 'ولاء'}</strong> فور إتمام هذا الطلب
-                  </span>
-                </div>
+                {isPointsFeatureEnabled && pointsToEarn > 0 && (
+                  <div className="flex items-center gap-1.5 text-[10px] text-indigo-800 font-bold bg-white/70 px-2.5 py-1 rounded-xl border border-indigo-100/80">
+                    <Gift className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>
+                      ستكسب <strong>+{pointsToEarn} نقطة {isBranchCashback ? `كاش باك (${branchCashbackPct}%)` : 'ولاء'}</strong> فور إتمام هذا الطلب
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
-            {!user && pointsToEarn > 0 && (
+            {!user && isPointsFeatureEnabled && pointsToEarn > 0 && (
               <div className="p-2.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <Gift className="w-4 h-4 text-amber-600 shrink-0" />
@@ -549,8 +552,8 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
             )}
           </section>
 
-          {/* 6. ملاحظات إضافية للفرع + ملخص الفاتورة */}
-          <section className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
+          {/* ملاحظات إضافية للفرع */}
+          <section className="pt-3 border-t border-slate-100 space-y-3">
             <div>
               <label className="block text-xs font-black text-slate-800 mb-1.5">
                 ملاحظات إضافية للفرع أو الكابتن
@@ -581,49 +584,51 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
             </div>
 
             {/* ملخص الحساب */}
-            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/70 space-y-1.5 text-xs">
-              <div className="flex justify-between text-slate-600">
-                <span>المجموع الفرعي:</span>
-                <span className="font-bold font-mono">{subtotal} ج.م</span>
-              </div>
-              {orderType === 'DELIVERY' && (
-                <div className="flex justify-between items-center text-slate-600">
-                  <span>
-                    رسوم التوصيل{deliveryZoneName ? ` (${deliveryZoneName})` : ''}:
-                  </span>
-                  {isFreeDeliveryApplied ? (
-                    <div className="flex items-center gap-1.5">
-                      {baseDeliveryFee > 0 && (
-                        <span className="line-through text-[11px] text-slate-400 font-mono">
-                          {baseDeliveryFee} ج.م
+            {showSummary && (
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/70 space-y-1.5 text-xs">
+                <div className="flex justify-between text-slate-600">
+                  <span>المجموع الفرعي:</span>
+                  <span className="font-bold font-mono">{subtotal} ج.م</span>
+                </div>
+                {orderType === 'DELIVERY' && (
+                  <div className="flex justify-between items-center text-slate-600">
+                    <span>
+                      رسوم التوصيل{deliveryZoneName ? ` (${deliveryZoneName})` : ''}:
+                    </span>
+                    {isFreeDeliveryApplied ? (
+                      <div className="flex items-center gap-1.5">
+                        {baseDeliveryFee > 0 && (
+                          <span className="line-through text-[11px] text-slate-400 font-mono">
+                            {baseDeliveryFee} ج.م
+                          </span>
+                        )}
+                        <span className="font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-xs">
+                          مجاناً ✨
                         </span>
-                      )}
-                      <span className="font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-xs">
-                        مجاناً ✨
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="font-bold font-mono">{deliveryFee} ج.م</span>
-                  )}
+                      </div>
+                    ) : (
+                      <span className="font-bold font-mono">{deliveryFee} ج.م</span>
+                    )}
+                  </div>
+                )}
+                {appliedPromo && (
+                  <div className="flex justify-between text-emerald-600 font-bold">
+                    <span>خصم الكوبون ({appliedPromo.code}):</span>
+                    <span className="font-mono">-{discount} ج.م</span>
+                  </div>
+                )}
+                {walletDiscount > 0 && (
+                  <div className="flex justify-between text-indigo-600 font-bold">
+                    <span>خصم المحفظة:</span>
+                    <span className="font-mono">-{walletDiscount} ج.م</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-black text-slate-900 border-t border-slate-200 pt-2">
+                  <span>الإجمالي المطلوب سداده:</span>
+                  <span className="text-indigo-700 font-mono text-base">{total} ج.م</span>
                 </div>
-              )}
-              {appliedPromo && (
-                <div className="flex justify-between text-emerald-600 font-bold">
-                  <span>خصم الكوبون ({appliedPromo.code}):</span>
-                  <span className="font-mono">-{discount} ج.م</span>
-                </div>
-              )}
-              {walletDiscount > 0 && (
-                <div className="flex justify-between text-indigo-600 font-bold">
-                  <span>خصم المحفظة:</span>
-                  <span className="font-mono">-{walletDiscount} ج.م</span>
-                </div>
-              )}
-              <div className="flex justify-between text-sm font-black text-slate-900 border-t border-slate-200 pt-2">
-                <span>الإجمالي المطلوب سداده:</span>
-                <span className="text-indigo-700 font-mono text-base">{total} ج.م</span>
               </div>
-            </div>
+            )}
           </section>
     </>
   );

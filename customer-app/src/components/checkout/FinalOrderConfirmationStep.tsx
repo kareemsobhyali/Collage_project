@@ -88,6 +88,7 @@ export const FinalOrderConfirmationStep: React.FC<any> = ({
   isBranchCashback,
   branchCashbackPct,
   pointsToEarn,
+  isPointsFeatureEnabled = false,
 }) => {
   return (
     <>
@@ -292,7 +293,7 @@ export const FinalOrderConfirmationStep: React.FC<any> = ({
                 <span>الإجمالي المطلوب سداده:</span>
                 <span className="text-indigo-700 font-mono text-lg">{total} ج.م</span>
               </div>
-              {pointsToEarn > 0 && (
+              {isPointsFeatureEnabled && pointsToEarn > 0 && (
                 <div className="flex items-center gap-1.5 text-[11px] text-amber-700 font-bold bg-amber-50 px-2.5 py-1.5 rounded-xl border border-amber-200/70 mt-2">
                   <Gift className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <span>

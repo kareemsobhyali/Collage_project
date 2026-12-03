@@ -60,6 +60,7 @@ const SUPPORT_CATEGORIES = [
 export const ProfileWalletAndAddressesSection: React.FC<any> = ({
   user,
   onClose,
+  isPointsActive = false,
   name,
   setName,
   isEditingName,
@@ -104,6 +105,57 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
     <>
           {/* Student Wallet & Loyalty Points Card */}
           {(() => {
+            const walletOnlyHistory = (rewardHistory || []).filter((item: any) => Number(item.walletDiscount) > 0);
+            if (!isPointsActive) {
+              if (walletBalance <= 0 && walletOnlyHistory.length === 0) {
+                return null;
+              }
+              return (
+                <div className="rounded-3xl bg-gradient-to-br from-indigo-900 via-indigo-950 to-purple-950 text-white p-4 sm:p-5 shadow-xl space-y-3 relative overflow-hidden border border-indigo-500/30">
+                  <div className="flex items-center justify-between gap-2 relative z-10">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2.5 bg-white/10 rounded-2xl backdrop-blur-md border border-white/15">
+                        <Wallet className="w-5 h-5 text-emerald-300" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-black text-white">محفظتي النقدية</h4>
+                        <p className="text-[10px] text-indigo-200 font-medium">الرصيد المتاح للخصم الفوري عند الطلب</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 flex items-center justify-between relative z-10">
+                    <div>
+                      <span className="text-[10px] font-bold text-indigo-200 block">رصيد المحفظة النقدي</span>
+                      <div className="text-xl sm:text-2xl font-black text-white mt-0.5 font-mono">
+                        {walletBalance.toFixed(0)} <span className="text-xs font-normal text-indigo-200">ج.م</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 text-[10px] text-emerald-300 font-bold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                      <span>متاح للخصم الفوري</span>
+                    </div>
+                  </div>
+                  {walletOnlyHistory.length > 0 && (
+                    <div className="pt-2 border-t border-white/15 space-y-1.5 relative z-10">
+                      <div className="text-[11px] font-bold text-indigo-200">آخر استخدامات المحفظة:</div>
+                      <div className="space-y-1.5 max-h-36 overflow-y-auto overscroll-contain pr-0.5">
+                        {walletOnlyHistory.slice(0, 4).map((item: any) => (
+                          <div key={item.id} className="flex items-center justify-between text-xs bg-white/10 px-3 py-2 rounded-xl border border-white/10">
+                            <span className="text-white font-medium truncate max-w-[180px] sm:max-w-xs">
+                              طلب #{item.orderNumber} ({item.branch?.name || 'مطعم'})
+                            </span>
+                            <span className="text-[10px] bg-rose-400/20 text-rose-300 font-black px-1.5 py-0.5 rounded-md border border-rose-400/30">
+                              -{item.walletDiscount} ج.م
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             const ppp = Number(loyaltySettings?.pointsPerPound) > 0
               ? Number(loyaltySettings.pointsPerPound)
               : 0.1;

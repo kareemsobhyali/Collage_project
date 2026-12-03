@@ -28,6 +28,9 @@ import {
   isBranchWithinWorkingHours,
   isFreeDeliveryTimeValid,
   computeBranchCrowdInfo,
+  sanitizeZoneNameForMatch,
+  isValidDeliveryZoneSelection,
+  classifyIncomingOrderItem,
 } from "../routes/customer/customer.helpers.js";
 import prisma from "../prisma.js";
 import {
@@ -224,11 +227,12 @@ describe("4. Branch Cashback & Loyalty Points Calculation", () => {
     branch: { cashbackEnabled?: boolean | null; cashbackPercentage?: number | null },
     globalLoyalty: { enabled: boolean; pointsPerPound: number }
   ): number {
+    if (!globalLoyalty.enabled) return 0;
     if (branch && branch.cashbackEnabled && (branch.cashbackPercentage ?? 0) > 0) {
       return Math.max(0, Math.floor(subtotal * ((branch.cashbackPercentage ?? 0) / 100)));
     }
     if (!branch || (branch.cashbackEnabled === undefined && branch.cashbackEnabled === null)) {
-      return globalLoyalty.enabled ? Math.max(0, Math.floor(subtotal * globalLoyalty.pointsPerPound)) : 0;
+      return Math.max(0, Math.floor(subtotal * globalLoyalty.pointsPerPound));
     }
     return 0;
   }
@@ -247,6 +251,15 @@ describe("4. Branch Cashback & Loyalty Points Calculation", () => {
       250,
       { cashbackEnabled: false, cashbackPercentage: 10 },
       { enabled: true, pointsPerPound: 0.1 }
+    );
+    assert.equal(pts, 0);
+  });
+
+  it("awards 0 points when global loyalty system is disabled even if branch cashback is enabled", () => {
+    const pts = calculateOrderPoints(
+      300,
+      { cashbackEnabled: true, cashbackPercentage: 15 },
+      { enabled: false, pointsPerPound: 0.1 }
     );
     assert.equal(pts, 0);
   });
@@ -573,5 +586,42 @@ describe("9. Store Display Mode & Market Category Hierarchy", () => {
     const orphanAsMain = tree[1];
     assert.equal(orphanAsMain.id, "orphan-sub");
     assert.equal(orphanAsMain.totalItemsCount, 1);
+  });
+});
+
+describe("11. Order Reorder Safety & Delivery Zone Selection Validation", () => {
+  it("classifies valid menu items, skippable custom addon items, and invalid items", () => {
+    assert.equal(classifyIncomingOrderItem({ menuItemId: "item-123", quantity: 2 }), "VALID");
+    assert.equal(
+      classifyIncomingOrderItem({
+        menuItemId: null,
+        notes: "إضافة خاصة معتمدة من العميل (جبنة إضافية)",
+      }),
+      "SKIP_CUSTOM_ADDON"
+    );
+    assert.equal(classifyIncomingOrderItem({ menuItemId: null, notes: "" }), "INVALID");
+    assert.equal(classifyIncomingOrderItem(null), "INVALID");
+  });
+
+  it("strips [GEO:...] metadata and enforces explicit delivery zone selection", () => {
+    const zones = [
+      { name: "مدينة نصر [GEO:30.05,31.33,5]", fee: 20 },
+      { name: "المعادي", fee: 25 },
+    ];
+
+    assert.equal(sanitizeZoneNameForMatch("مدينة نصر [GEO:30.05,31.33,5]"), "مدينة نصر");
+
+    assert.equal(isValidDeliveryZoneSelection("", zones).valid, false);
+    assert.equal(isValidDeliveryZoneSelection("يرجى اختيار المنطقة", zones).valid, false);
+    assert.equal(isValidDeliveryZoneSelection("⚠️ -- برجاء اختيار المنطقة * --", zones).valid, false);
+    assert.equal(isValidDeliveryZoneSelection("منطقة غير موجودة", zones).valid, false);
+
+    const matchedClean = isValidDeliveryZoneSelection("مدينة نصر", zones);
+    assert.equal(matchedClean.valid, true);
+    assert.equal(matchedClean.matchedZone?.fee, 20);
+
+    const matchedExact = isValidDeliveryZoneSelection("المعادي", zones);
+    assert.equal(matchedExact.valid, true);
+    assert.equal(matchedExact.matchedZone?.fee, 25);
   });
 });

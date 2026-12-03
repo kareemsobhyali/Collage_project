@@ -400,6 +400,23 @@ export function App() {
     return null;
   });
   const [branchCategories, setBranchCategories] = useState<any[]>([]);
+  const [globalLoyaltyEnabled, setGlobalLoyaltyEnabled] = useState<boolean>(false);
+
+  useEffect(() => {
+    api.getPublicLoyaltySettings()
+      .then((s: any) => {
+        setGlobalLoyaltyEnabled(Boolean(s?.enabled));
+      })
+      .catch(() => {});
+  }, []);
+
+  const isPointsFeatureEnabled = useMemo(() => {
+    if (!globalLoyaltyEnabled) return false;
+    if (selectedBranch) {
+      return Boolean(selectedBranch.cashbackEnabled && Number(selectedBranch.cashbackPercentage ?? 0) > 0);
+    }
+    return true;
+  }, [globalLoyaltyEnabled, selectedBranch]);
 
   // ضبط نطاق الجلسة المعزولة على مستوى الفرع النشط قبل قراءة بيانات المستخدم
   const initialScopeBranchId = selectedBranch?.id || null;
@@ -1800,11 +1817,17 @@ export function App() {
   };
 
   const handleReorder = async (order: any) => {
+    let availableMenuItemIds = new Set<string>();
     try {
       const data = await api.getBranchMenu(order.branchId);
       if (data?.branch) {
         setSelectedBranch(data.branch);
         setBranchCategories(data.categories || []);
+      }
+      for (const cat of data?.categories || []) {
+        for (const it of cat?.items || []) {
+          if (it?.id) availableMenuItemIds.add(it.id);
+        }
       }
     } catch (_e) {
       let targetBranch = branches.find((b: any) => b.id === order.branchId);
@@ -1819,31 +1842,67 @@ export function App() {
       }
     }
 
-    const reorderedItems = (order.items || []).map((it: any) => {
-      let mods = [];
-      if (it.selectedModifiers) {
-        try {
-          mods = typeof it.selectedModifiers === 'string' ? JSON.parse(it.selectedModifiers) : it.selectedModifiers;
-        } catch (e) {}
-      }
-      return {
-        menuItemId: it.menuItemId,
-        id: it.menuItemId,
-        name: it.itemName,
-        itemName: it.itemName,
-        sizeName: it.sizeName,
-        unitPrice: it.unitPrice,
-        totalPrice: it.totalPrice,
-        quantity: it.quantity,
-        selectedModifiers: mods,
-        notes: it.notes,
-        branchId: order.branchId,
-      };
-    });
+    let skippedCustomCount = 0;
+    let skippedUnavailableCount = 0;
+
+    const reorderedItems = (order.items || [])
+      .filter((it: any) => {
+        if (!it?.menuItemId || typeof it.menuItemId !== 'string') {
+          skippedCustomCount += 1;
+          return false;
+        }
+        if (availableMenuItemIds.size > 0 && !availableMenuItemIds.has(it.menuItemId)) {
+          skippedUnavailableCount += 1;
+          return false;
+        }
+        return true;
+      })
+      .map((it: any) => {
+        let mods: any[] = [];
+        if (it.selectedModifiers) {
+          try {
+            const parsedMods =
+              typeof it.selectedModifiers === 'string' ? JSON.parse(it.selectedModifiers) : it.selectedModifiers;
+            if (Array.isArray(parsedMods)) {
+              mods = parsedMods.filter((m: any) => Boolean(m && typeof m === 'object'));
+            }
+          } catch (_e) {}
+        }
+        const safeQty = Math.max(1, Number(it.quantity) || 1);
+        const safeUnitPrice = Number(it.unitPrice) || 0;
+        const safeTotalPrice = Number(it.totalPrice) || safeUnitPrice * safeQty;
+        return {
+          menuItemId: it.menuItemId,
+          id: it.menuItemId,
+          name: it.itemName,
+          itemName: it.itemName,
+          sizeName: it.sizeName,
+          unitPrice: safeUnitPrice,
+          totalPrice: safeTotalPrice,
+          quantity: safeQty,
+          selectedModifiers: mods,
+          notes: it.notes || '',
+          branchId: order.branchId,
+        };
+      });
+
+    if (reorderedItems.length === 0) {
+      alert('عذراً، أصناف هذا الطلب لم تعد متاحة في المنيو حالياً.');
+      return;
+    }
 
     setCart(reorderedItems);
     setShowMyOrdersModal(false);
     setShowCartModal(true);
+
+    if (skippedCustomCount > 0 || skippedUnavailableCount > 0) {
+      setActivationToast(
+        skippedCustomCount > 0
+          ? 'تم تجهيز الطلب في السلة (تم استبعاد الإضافة الخاصة المؤقتة ويمكنك تعديل السلة) 🛒'
+          : 'تم تجهيز الأصناف المتاحة من طلبك في السلة 🛒'
+      );
+      setTimeout(() => setActivationToast(null), 4000);
+    }
   };
 
   return (
@@ -1965,14 +2024,16 @@ export function App() {
                   <button
                     onClick={() => setShowProfileModal(true)}
                     className="h-9 px-2 sm:px-2.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200/80 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                    title="حسابي والمحفظة ونقاط الولاء"
+                    title={isPointsFeatureEnabled ? 'حسابي والمحفظة ونقاط الولاء' : 'حسابي والمحفظة'}
                   >
                     <User className="w-4 h-4 text-indigo-600 shrink-0" />
                     <span className="hidden sm:inline max-w-[80px] truncate">{user.name.split(' ')[0]}</span>
-                    <span className="flex bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-lg text-[10px] font-black items-center gap-0.5 leading-none shrink-0">
-                      <span>★</span>
-                      <span>{user.loyaltyPoints ?? 0}</span>
-                    </span>
+                    {isPointsFeatureEnabled && (
+                      <span className="flex bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-lg text-[10px] font-black items-center gap-0.5 leading-none shrink-0">
+                        <span>★</span>
+                        <span>{user.loyaltyPoints ?? 0}</span>
+                      </span>
+                    )}
                   </button>
 
                   <button
@@ -2121,6 +2182,7 @@ export function App() {
             branches={branches}
             onSelectBranch={handleSelectBranch}
             user={user}
+            globalLoyaltyEnabled={globalLoyaltyEnabled}
             onOpenAuth={() => setShowAuthModal(true)}
             onOpenMyOrders={() => setShowMyOrdersModal(true)}
             onOpenProfile={() => setShowProfileModal(true)}
@@ -2150,7 +2212,11 @@ export function App() {
           onRequireAuth={() => setShowAuthModal(true)}
           onOrderSuccess={(createdOrder) => {
             setTrackingOrder(createdOrder);
-            setWheelOrder(createdOrder);
+            const isWheelEnabled =
+              createdOrder?.branch?.spinWheelEnabled !== undefined
+                ? Boolean(createdOrder.branch.spinWheelEnabled)
+                : selectedBranch?.spinWheelEnabled !== false;
+            setWheelOrder(isWheelEnabled ? createdOrder : null);
             window.dispatchEvent(new CustomEvent('order_created', { detail: createdOrder }));
             setGroupCartDetailsForCheckout(null);
             handleActiveGroupCodeChange(null);
@@ -2212,6 +2278,8 @@ export function App() {
       {showProfileModal && user && (
         <ProfileModal
           user={user}
+          branch={selectedBranch}
+          globalLoyaltyEnabled={globalLoyaltyEnabled}
           socket={socketRef.current}
           onUpdateUser={(updated) => setUser(updated)}
           onClose={() => setShowProfileModal(false)}
@@ -2264,6 +2332,7 @@ export function App() {
       {trackingOrder && (
         <OrderTrackingModal
           order={trackingOrder}
+          globalLoyaltyEnabled={globalLoyaltyEnabled}
           focusSection={trackingFocusSection}
           onOrderUpdated={(updatedOrder) => {
             setTrackingOrder(updatedOrder);
@@ -2289,7 +2358,7 @@ export function App() {
         />
       )}
 
-      {wheelOrder && (
+      {wheelOrder && wheelOrder?.branch?.spinWheelEnabled !== false && (
         <SpinTheWheelModal
           order={wheelOrder}
           onClose={() => setWheelOrder(null)}
@@ -2307,6 +2376,7 @@ export function App() {
 
       {showMyOrdersModal && (
         <MyOrdersModal
+          globalLoyaltyEnabled={globalLoyaltyEnabled}
           onSelectOrderToTrack={(o) => setTrackingOrder(o)}
           onReorder={handleReorder}
           onClose={() => setShowMyOrdersModal(false)}

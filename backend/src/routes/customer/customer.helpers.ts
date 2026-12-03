@@ -236,3 +236,35 @@ export function computeBranchCrowdInfo(activeKitchenOrders: number) {
     estimatedPrepMins: "10-15 د",
   };
 }
+
+export function sanitizeZoneNameForMatch(name?: string | null): string {
+  return String(name || "").replace(/\s*\[GEO:[^\]]*\]/gi, "").trim();
+}
+
+export function isValidDeliveryZoneSelection(
+  deliveryZoneName: unknown,
+  branchZones: Array<{ name: string; fee: number }>
+): { valid: boolean; matchedZone: { name: string; fee: number } | null } {
+  if (typeof deliveryZoneName !== "string") {
+    return { valid: false, matchedZone: null };
+  }
+  const cleanInput = sanitizeZoneNameForMatch(deliveryZoneName);
+  if (!cleanInput || cleanInput.includes("برجاء اختيار") || cleanInput.includes("يرجى اختيار")) {
+    return { valid: false, matchedZone: null };
+  }
+  const matchedZone =
+    (branchZones || []).find(
+      (z) => z.name.trim() === deliveryZoneName.trim() || sanitizeZoneNameForMatch(z.name) === cleanInput
+    ) || null;
+  return { valid: Boolean(matchedZone), matchedZone };
+}
+
+export function classifyIncomingOrderItem(itemInput: any): "VALID" | "SKIP_CUSTOM_ADDON" | "INVALID" {
+  if (itemInput && typeof itemInput.menuItemId === "string" && itemInput.menuItemId.trim().length > 0) {
+    return "VALID";
+  }
+  if (itemInput && typeof itemInput.notes === "string" && itemInput.notes.includes("إضافة خاصة")) {
+    return "SKIP_CUSTOM_ADDON";
+  }
+  return "INVALID";
+}

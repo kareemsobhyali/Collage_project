@@ -343,6 +343,10 @@ export const SpinTheWheelModal: React.FC<SpinTheWheelModalProps> = ({
   const center = 150;
   const isBetterLuck = wonPrize?.type === 'BETTER_LUCK';
 
+  if (order?.branch?.spinWheelEnabled === false) {
+    return null;
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md animate-fadeIn">
       {/* Canvas للكونفيتي المتطاير */}
