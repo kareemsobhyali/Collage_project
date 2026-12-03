@@ -125,6 +125,8 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
   setIsZoneModalOpen,
   autoDetectedZoneName,
   selectedZone,
+  isCustomZone,
+  customZoneName,
   isZoneSelectionMissing,
   subtotal,
   freeDeliveryTimeActive,
@@ -427,18 +429,27 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className={`text-xs sm:text-sm font-bold truncate ${isZoneSelectionMissing ? 'text-amber-900 font-black' : 'text-slate-900'}`}>
-                        {selectedZone ? cleanZoneName(selectedZone.name) : 'يرجى اختيار المنطقة'}
+                        {selectedZone
+                          ? cleanZoneName(selectedZone.name)
+                          : isCustomZone && customZoneName
+                          ? customZoneName
+                          : 'يرجى اختيار المنطقة'}
                       </span>
                       {selectedZone && (
                         <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md shrink-0">
                           (+{selectedZone.fee} ج.م)
                         </span>
                       )}
+                      {!selectedZone && isCustomZone && customZoneName && (
+                        <span className="text-[10px] font-black text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md shrink-0">
+                          منطقة مخصصة • الرسوم من الفرع
+                        </span>
+                      )}
                     </div>
                     <ChevronDown className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition-colors shrink-0" />
                   </button>
 
-                  {autoDetectedZoneName && !selectedZone && (
+                  {autoDetectedZoneName && !selectedZone && !isCustomZone && (
                     <div className="text-[10px] text-indigo-800 font-bold flex items-center gap-1.5 bg-indigo-50/80 border border-indigo-200/80 px-2.5 py-1.5 rounded-xl animate-fadeIn">
                       <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
                       <span>أقرب منطقة مقترحة لموقعك: ({autoDetectedZoneName}) — اضغط أعلاه للاختيار</span>

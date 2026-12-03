@@ -268,3 +268,41 @@ export function classifyIncomingOrderItem(itemInput: any): "VALID" | "SKIP_CUSTO
   }
   return "INVALID";
 }
+
+export const CUSTOM_DELIVERY_ZONE_PREFIX = "[منطقة مخصصة] ";
+
+export function stripCustomDeliveryZonePrefix(name?: string | null): string {
+  return String(name || "")
+    .replace(/^\s*\[منطقة مخصصة\]\s*/g, "")
+    .replace(/\s*\[GEO:[^\]]*\]/gi, "")
+    .trim();
+}
+
+export function formatCustomDeliveryZoneName(rawName: unknown): string | null {
+  if (typeof rawName !== "string") return null;
+  const clean = stripCustomDeliveryZonePrefix(rawName);
+  if (clean.length < 2 || clean.includes("برجاء اختيار") || clean.includes("يرجى اختيار")) {
+    return null;
+  }
+  return `${CUSTOM_DELIVERY_ZONE_PREFIX}${clean.slice(0, 120)}`;
+}
+
+export function recalculateOrderTotalForDeliveryFee(
+  order: {
+    subtotal: number;
+    discount: number;
+    walletDiscount: number;
+    isFreeDeliveryPromo?: boolean;
+  },
+  newDeliveryFee: number
+): { deliveryFee: number; discount: number; total: number } {
+  const safeFee = Math.max(0, Number(newDeliveryFee) || 0);
+  const effectiveDiscount = order.isFreeDeliveryPromo ? safeFee : Math.max(0, Number(order.discount) || 0);
+  const preWallet = Math.max(0, (Number(order.subtotal) || 0) + safeFee - effectiveDiscount);
+  const total = Math.max(0, Number((preWallet - (Number(order.walletDiscount) || 0)).toFixed(2)));
+  return {
+    deliveryFee: Number(safeFee.toFixed(2)),
+    discount: Number(effectiveDiscount.toFixed(2)),
+    total,
+  };
+}

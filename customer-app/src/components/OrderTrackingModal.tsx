@@ -1182,10 +1182,22 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             {order.orderType === 'DELIVERY' ? (
               <div className="space-y-1">
                 {order.deliveryZoneName && (
-                  <div className="flex items-center gap-1.5 text-indigo-700 font-bold mb-1">
-                    <MapPin className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>منطقة التوصيل: {order.deliveryZoneName}</span>
-                  </div>
+                  String(order.deliveryZoneName).startsWith('[منطقة مخصصة]') ? (
+                    <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-start gap-1.5 mb-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        منطقة مخصصة: <strong>{String(order.deliveryZoneName).replace(/^\s*\[منطقة مخصصة\]\s*/, '')}</strong>
+                        <span className="block text-[10px] text-amber-700 font-medium">
+                          بانتظار تحديد المنطقة أو رسوم التوصيل من الفرع
+                        </span>
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-indigo-700 font-bold mb-1">
+                      <MapPin className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>منطقة التوصيل: {order.deliveryZoneName}</span>
+                    </div>
+                  )
                 )}
                 <div className="flex items-start gap-2">
                   <MapPin className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />

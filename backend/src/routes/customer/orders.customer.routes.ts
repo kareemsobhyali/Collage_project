@@ -25,6 +25,7 @@ import {
   sanitizeZoneNameForMatch,
   isValidDeliveryZoneSelection,
   classifyIncomingOrderItem,
+  formatCustomDeliveryZoneName,
 } from "./customer.helpers.js";
 
 const router = Router();
@@ -39,6 +40,7 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
       paymentMethod, // "CASH", "VODAFONE_CASH", "INSTAPAY", "CARD"
       addressText,
       deliveryZoneName,
+      isCustomDeliveryZone,
       paymentProofUrl,
       paymentSenderPhone,
       promoCode,
@@ -107,15 +109,28 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    let resolvedDeliveryZoneName: string | null = deliveryZoneName ? String(deliveryZoneName).trim() : null;
+    let isUsingCustomZone = false;
+
     if (orderType === "DELIVERY") {
       if (
         branch.deliveryZones.length > 0 &&
         (branch.deliveryZoneMode === "MANUAL_ZONES" || branch.deliveryType === "ZONES")
       ) {
-        const zoneCheck = isValidDeliveryZoneSelection(deliveryZoneName, branch.deliveryZones);
-        if (!zoneCheck.valid) {
-          res.status(400).json({ error: "يرجى اختيار منطقة التوصيل من القائمة المتاحة أولاً" });
-          return;
+        if (Boolean(isCustomDeliveryZone)) {
+          const formattedCustomZone = formatCustomDeliveryZoneName(deliveryZoneName);
+          if (!formattedCustomZone) {
+            res.status(400).json({ error: "يرجى كتابة اسم المنطقة بشكل واضح (حرفان على الأقل)" });
+            return;
+          }
+          resolvedDeliveryZoneName = formattedCustomZone;
+          isUsingCustomZone = true;
+        } else {
+          const zoneCheck = isValidDeliveryZoneSelection(deliveryZoneName, branch.deliveryZones);
+          if (!zoneCheck.valid) {
+            res.status(400).json({ error: "يرجى اختيار منطقة التوصيل من القائمة المتاحة أولاً" });
+            return;
+          }
         }
       }
 
@@ -436,11 +451,15 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
 
     let calculatedDeliveryFee = 0;
     if (orderType === "DELIVERY") {
-      if (branch.deliveryType === "ZONES" && branch.deliveryZones.length > 0) {
-        const cleanZoneInput = sanitizeZoneNameForMatch(deliveryZoneName);
+      if (isUsingCustomZone) {
+        calculatedDeliveryFee = 0;
+      } else if (branch.deliveryType === "ZONES" && branch.deliveryZones.length > 0) {
+        const cleanZoneInput = sanitizeZoneNameForMatch(resolvedDeliveryZoneName);
         const matchedZone = cleanZoneInput
           ? branch.deliveryZones.find(
-              (z) => z.name.trim() === String(deliveryZoneName || "").trim() || sanitizeZoneNameForMatch(z.name) === cleanZoneInput
+              (z) =>
+                z.name.trim() === String(resolvedDeliveryZoneName || "").trim() ||
+                sanitizeZoneNameForMatch(z.name) === cleanZoneInput
             )
           : null;
         if (matchedZone) {
@@ -452,7 +471,7 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
         calculatedDeliveryFee = Math.max(0, branch.deliveryFee);
       }
 
-      if (branch.freeDeliveryEnabled) {
+      if (!isUsingCustomZone && branch.freeDeliveryEnabled) {
         const checkDate = isScheduled && scheduledFor ? new Date(scheduledFor) : currentTime;
         const isTimeValid = isFreeDeliveryTimeValid(
           branch.freeDeliveryDays,
@@ -749,7 +768,7 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
           orderType,
           paymentMethod,
           addressText: orderType === "DELIVERY" ? addressText?.trim() : "استلام من الفرع",
-          deliveryZoneName: deliveryZoneName ? String(deliveryZoneName).trim() : null,
+          deliveryZoneName: orderType === "DELIVERY" ? resolvedDeliveryZoneName : null,
           paymentProofUrl: paymentProofUrl ? String(paymentProofUrl).trim() : null,
           paymentSenderPhone: validatedPaymentSender,
           promoCode: verifiedPromoCode,

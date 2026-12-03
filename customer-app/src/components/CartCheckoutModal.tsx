@@ -577,13 +577,35 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     }
   };
 
-  // Custom Delivery Zones (يبدأ دائماً غير محدد ليختار العميل بنفسه من القائمة)
+  // Custom Delivery Zones (يبدأ دائماً غير محدد ليختار العميل بنفسه من القائمة أو يكتب منطقة مخصصة)
   const hasZones =
     (branch.deliveryType === 'ZONES' || isManualZones) && branch.deliveryZones && branch.deliveryZones.length > 0;
   const [selectedZoneId, setSelectedZoneId] = useState<string>('');
+  const [isCustomZone, setIsCustomZone] = useState<boolean>(false);
+  const [customZoneName, setCustomZoneName] = useState<string>('');
   const [isZoneModalOpen, setIsZoneModalOpen] = useState(false);
   const [zoneSearchQuery, setZoneSearchQuery] = useState('');
   const [autoDetectedZoneName, setAutoDetectedZoneName] = useState<string | null>(null);
+
+  const handleSelectStandardZone = (zoneId: string) => {
+    setSelectedZoneId(zoneId);
+    setIsCustomZone(false);
+    setCustomZoneName('');
+    setIsZoneModalOpen(false);
+    setZoneSearchQuery('');
+    setError(null);
+  };
+
+  const handleSelectCustomZone = (zoneNameInput: string) => {
+    const clean = zoneNameInput.trim();
+    if (!clean) return;
+    setSelectedZoneId('');
+    setIsCustomZone(true);
+    setCustomZoneName(clean);
+    setIsZoneModalOpen(false);
+    setZoneSearchQuery('');
+    setError(null);
+  };
 
   // تصفية مناطق التوصيل لحظياً مع تطبيع الحروف العربية
   const filteredDeliveryZones = useMemo(() => {
@@ -610,11 +632,13 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   }, [branch.deliveryZones, zoneSearchQuery]);
 
   const selectedZone = useMemo(() => {
-    if (!hasZones || !selectedZoneId) return null;
+    if (!hasZones || isCustomZone || !selectedZoneId) return null;
     return branch.deliveryZones.find((z: any) => z.id === selectedZoneId) || null;
-  }, [hasZones, branch.deliveryZones, selectedZoneId]);
+  }, [hasZones, isCustomZone, branch.deliveryZones, selectedZoneId]);
 
-  const isZoneSelectionMissing = orderType === 'DELIVERY' && hasZones && !selectedZone;
+  const hasCustomZoneEntered = Boolean(isCustomZone && customZoneName.trim().length >= 2);
+  const isZoneSelectionMissing =
+    orderType === 'DELIVERY' && hasZones && !selectedZone && !hasCustomZoneEntered;
 
   // اقتراح المنطقة الأقرب كملاحظة إرشادية فقط بدون تحديدها تلقائياً حتى يفتح العميل القائمة ويختار بنفسه
   useEffect(() => {
@@ -696,15 +720,20 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   const dealsConditionMet = branch?.freeDeliveryIncludesDeals !== false || !hasDealsInCart;
   const isEligibleForFreeDelivery = freeDeliveryTimeActive && dealsConditionMet && subtotal >= freeDeliveryThreshold;
   const remainingForFreeDelivery = Math.max(0, freeDeliveryThreshold - subtotal);
-  const isFreeDeliveryApplied = orderType === 'DELIVERY' && isEligibleForFreeDelivery;
+  const isFreeDeliveryApplied = orderType === 'DELIVERY' && !hasCustomZoneEntered && isEligibleForFreeDelivery;
 
   // Calculate dynamic delivery fee
   let baseDeliveryFee = 0;
   let deliveryZoneName = '';
   if (orderType === 'DELIVERY') {
     if (hasZones) {
-      baseDeliveryFee = selectedZone ? selectedZone.fee : 0;
-      deliveryZoneName = selectedZone ? cleanZoneName(selectedZone.name) : '';
+      if (hasCustomZoneEntered) {
+        baseDeliveryFee = 0;
+        deliveryZoneName = customZoneName.trim();
+      } else {
+        baseDeliveryFee = selectedZone ? selectedZone.fee : 0;
+        deliveryZoneName = selectedZone ? cleanZoneName(selectedZone.name) : '';
+      }
     } else {
       baseDeliveryFee = branch.deliveryFee || 0;
     }
@@ -976,7 +1005,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
 
     if (id === 'DELIVERY') {
       if (orderType === 'DELIVERY') {
-        if (hasZones && !selectedZone) {
+        if (isZoneSelectionMissing) {
           setError('يرجى اختيار منطقة التوصيل أولاً من القائمة المتاحة');
           setIsZoneModalOpen(true);
           return;
@@ -1247,6 +1276,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                 detectedPlaceLabel ||
                 undefined
             : undefined,
+        isCustomDeliveryZone: orderType === 'DELIVERY' && hasCustomZoneEntered,
         deliveryFee: orderType === 'DELIVERY' ? deliveryFee : 0,
         paymentSenderPhone: paymentSenderPhone.trim() || undefined,
         paymentProofUrl: paymentProofUrl.trim() || undefined,
@@ -1552,6 +1582,8 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                   setIsZoneModalOpen={setIsZoneModalOpen}
                   autoDetectedZoneName={autoDetectedZoneName}
                   selectedZone={selectedZone}
+                  isCustomZone={hasCustomZoneEntered}
+                  customZoneName={customZoneName}
                   isZoneSelectionMissing={isZoneSelectionMissing}
                   subtotal={subtotal}
                   freeDeliveryTimeActive={freeDeliveryTimeActive}
@@ -1661,7 +1693,11 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                       <span>
                         رسوم التوصيل{deliveryZoneName ? ` (${deliveryZoneName})` : ''}:
                       </span>
-                      {isFreeDeliveryApplied ? (
+                      {hasCustomZoneEntered ? (
+                        <span className="font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 text-[11px]">
+                          تُحدد من الفرع
+                        </span>
+                      ) : isFreeDeliveryApplied ? (
                         <div className="flex items-center gap-1.5">
                           {baseDeliveryFee > 0 && (
                             <span className="line-through text-[11px] text-slate-400 font-mono">
@@ -1731,6 +1767,8 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               branchCashbackPct={branchCashbackPct}
               pointsToEarn={pointsToEarn}
               isPointsFeatureEnabled={isPointsFeatureEnabled}
+              isCustomZone={hasCustomZoneEntered}
+              deliveryZoneName={deliveryZoneName}
             />
           )}
         </div>
@@ -1854,6 +1892,10 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         hasZones={hasZones}
         selectedZoneId={selectedZoneId}
         setSelectedZoneId={setSelectedZoneId}
+        isCustomZone={hasCustomZoneEntered}
+        customZoneName={customZoneName}
+        onSelectCustomZone={handleSelectCustomZone}
+        onSelectStandardZone={handleSelectStandardZone}
         isZoneModalOpen={isZoneModalOpen}
         setIsZoneModalOpen={setIsZoneModalOpen}
         zoneSearchQuery={zoneSearchQuery}

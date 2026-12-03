@@ -128,6 +128,22 @@ interface BranchPortalModalsProps {
   setConfirmPass: (val: string) => void;
   changingPass: boolean;
   onChangePassword: (e: React.FormEvent) => void;
+  // 8. Delivery Zone & Fee Assignment Modal
+  deliveryZones?: any[];
+  editingZoneOrder?: any;
+  setEditingZoneOrder?: (order: any) => void;
+  zoneAssignMode?: 'EXISTING' | 'MANUAL';
+  setZoneAssignMode?: (mode: 'EXISTING' | 'MANUAL') => void;
+  selectedExistingZoneId?: string;
+  setSelectedExistingZoneId?: (val: string) => void;
+  manualZoneName?: string;
+  setManualZoneName?: (val: string) => void;
+  manualDeliveryFee?: string;
+  setManualDeliveryFee?: (val: string) => void;
+  saveManualZoneToBranch?: boolean;
+  setSaveManualZoneToBranch?: (val: boolean) => void;
+  savingOrderZone?: boolean;
+  onSaveOrderDeliveryZone?: (e: React.FormEvent) => void;
 }
 
 export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
@@ -234,6 +250,21 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
   setConfirmPass,
   changingPass,
   onChangePassword,
+  deliveryZones = [],
+  editingZoneOrder,
+  setEditingZoneOrder,
+  zoneAssignMode = 'EXISTING',
+  setZoneAssignMode,
+  selectedExistingZoneId = '',
+  setSelectedExistingZoneId,
+  manualZoneName = '',
+  setManualZoneName,
+  manualDeliveryFee = '0',
+  setManualDeliveryFee,
+  saveManualZoneToBranch = false,
+  setSaveManualZoneToBranch,
+  savingOrderZone = false,
+  onSaveOrderDeliveryZone,
 }) => {
   return (
     <>
@@ -1309,6 +1340,173 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
           </div>
         </div>
       )}
+      {/* 8. Delivery Zone & Fee Assignment Modal */}
+      {editingZoneOrder && setEditingZoneOrder && onSaveOrderDeliveryZone && (() => {
+        const cleanZoneLabel = (raw?: string | null) =>
+          String(raw || '').replace(/^\s*\[منطقة مخصصة\]\s*/g, '').replace(/\s*\[GEO:[^\]]*\]/gi, '').trim();
+        const selectedZoneObj = (deliveryZones || []).find((z: any) => z.id === selectedExistingZoneId);
+        const previewFee =
+          zoneAssignMode === 'EXISTING'
+            ? Number(selectedZoneObj?.fee) || 0
+            : Math.max(0, Number(manualDeliveryFee) || 0);
+        const previewTotal = Math.max(
+          0,
+          (Number(editingZoneOrder.subtotal) || 0) +
+            previewFee -
+            (Number(editingZoneOrder.discount) || 0) -
+            (Number(editingZoneOrder.walletDiscount) || 0)
+        );
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn" dir="rtl">
+            <div className="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b pb-3">
+                <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-amber-600" />
+                  <span>تحديد منطقة ورسوم التوصيل (#{editingZoneOrder.orderNumber})</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingZoneOrder(null)}
+                  className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={onSaveOrderDeliveryZone} className="space-y-3 text-xs">
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-1">
+                  <div className="text-[11px] font-bold text-amber-800">المنطقة والعنوان من العميل:</div>
+                  <div className="font-black text-slate-900 text-sm">
+                    {cleanZoneLabel(editingZoneOrder.deliveryZoneName) || 'غير محددة'}
+                  </div>
+                  {(editingZoneOrder.addressText || editingZoneOrder.deliveryAddress) && (
+                    <div className="text-[11px] text-slate-600 font-bold">
+                      {editingZoneOrder.addressText || editingZoneOrder.deliveryAddress}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={!deliveryZones || deliveryZones.length === 0}
+                    onClick={() => setZoneAssignMode?.('EXISTING')}
+                    className={`py-2 px-3 rounded-xl font-black border transition-all cursor-pointer disabled:opacity-40 ${
+                      zoneAssignMode === 'EXISTING'
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    اختيار من مناطق الفرع
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoneAssignMode?.('MANUAL')}
+                    className={`py-2 px-3 rounded-xl font-black border transition-all cursor-pointer ${
+                      zoneAssignMode === 'MANUAL'
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    كتابة منطقة ورسوم يدوياً
+                  </button>
+                </div>
+
+                {zoneAssignMode === 'EXISTING' ? (
+                  <div className="space-y-2 max-h-52 overflow-y-auto">
+                    {(deliveryZones || []).map((z: any) => {
+                      const active = selectedExistingZoneId === z.id;
+                      return (
+                        <label
+                          key={z.id}
+                          onClick={() => setSelectedExistingZoneId?.(z.id)}
+                          className={`flex items-center justify-between p-3 rounded-2xl border cursor-pointer transition-all ${
+                            active
+                              ? 'border-purple-600 bg-purple-50 font-black text-purple-950'
+                              : 'border-slate-200 bg-white hover:bg-slate-50 font-bold text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              checked={active}
+                              onChange={() => setSelectedExistingZoneId?.(z.id)}
+                              className="text-purple-600"
+                            />
+                            <span>{cleanZoneLabel(z.name)}</span>
+                          </div>
+                          <span className="font-mono font-black text-purple-700">
+                            {Number(z.fee) || 0} ج.م
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block font-black text-slate-800 mb-1">اسم المنطقة *</label>
+                      <input
+                        type="text"
+                        required
+                        value={manualZoneName}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManualZoneName?.(e.target.value)}
+                        placeholder="اكتب اسم المنطقة المعتمدة"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-black text-slate-800 mb-1">رسوم خدمة التوصيل (ج.م) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        required
+                        value={manualDeliveryFee}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManualDeliveryFee?.(e.target.value)}
+                        placeholder="مثال: 20"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(saveManualZoneToBranch)}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSaveManualZoneToBranch?.(e.target.checked)}
+                        className="rounded text-purple-600 w-4 h-4"
+                      />
+                      <span>حفظ هذه المنطقة ضمن مناطق الفرع للمستقبل</span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
+                  <span className="font-bold text-slate-600">الإجمالي الجديد بعد التحديث:</span>
+                  <span className="font-mono font-black text-base text-purple-700">{previewTotal} ج.م</span>
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="submit"
+                    disabled={savingOrderZone}
+                    className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-black transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {savingOrderZone ? 'جاري الحفظ...' : 'حفظ وتحديث الفاتورة ✅'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingZoneOrder(null)}
+                    className="py-2.5 px-4 bg-slate-100 text-slate-700 rounded-xl font-bold cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 };

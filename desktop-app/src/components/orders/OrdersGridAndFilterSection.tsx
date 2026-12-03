@@ -125,6 +125,7 @@ export const OrdersGridAndFilterSection: React.FC<any> = ({
   readyOrders,
   completedOrders,
   sortedOrders,
+  handleOpenEditZoneModal,
 }) => {
   return (
     <>
@@ -491,6 +492,38 @@ export const OrdersGridAndFilterSection: React.FC<any> = ({
                         </div>
                       </div>
                     )}
+
+                    {/* تنبيه منطقة مخصصة من العميل (تحتاج تحديد منطقة أو رسوم التوصيل) */}
+                    {order.orderType === 'DELIVERY' &&
+                      String(order.deliveryZoneName || '').startsWith('[منطقة مخصصة]') &&
+                      !isCompleted &&
+                      !isRejected && (
+                        <div
+                          onClick={(e: React.MouseEvent<HTMLDivElement>) => e.stopPropagation()}
+                          className="bg-amber-50 border-2 border-amber-300 rounded-xl p-2.5 text-xs text-amber-950 space-y-2"
+                        >
+                          <div className="flex items-start gap-1.5">
+                            <MapPin className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1">
+                              <span className="text-[10px] font-black text-amber-800 block">
+                                منطقة العميل (غير مدرجة بالقائمة):
+                              </span>
+                              <span className="text-xs font-black text-slate-900 break-words">
+                                {String(order.deliveryZoneName).replace(/^\s*\[منطقة مخصصة\]\s*/, '')}
+                              </span>
+                            </div>
+                          </div>
+                          {handleOpenEditZoneModal && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditZoneModal(order)}
+                              className="w-full py-1.5 px-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-black transition-colors cursor-pointer"
+                            >
+                              تحديد المنطقة / رسوم التوصيل 📍
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                     {/* حالة اقتراح إضافة خاصة للعميل على الكارت */}
                     {(() => {

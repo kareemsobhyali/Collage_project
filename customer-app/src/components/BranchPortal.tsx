@@ -157,6 +157,15 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [addonNote, setAddonNote] = useState('');
   const [submittingAddon, setSubmittingAddon] = useState(false);
 
+  // Order Delivery Zone Assignment State
+  const [editingZoneOrder, setEditingZoneOrder] = useState<any | null>(null);
+  const [zoneAssignMode, setZoneAssignMode] = useState<'EXISTING' | 'MANUAL'>('EXISTING');
+  const [selectedExistingZoneId, setSelectedExistingZoneId] = useState<string>('');
+  const [manualZoneName, setManualZoneName] = useState<string>('');
+  const [manualDeliveryFee, setManualDeliveryFee] = useState<string>('0');
+  const [saveManualZoneToBranch, setSaveManualZoneToBranch] = useState<boolean>(false);
+  const [savingOrderZone, setSavingOrderZone] = useState<boolean>(false);
+
   // Menu State
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('ALL');
@@ -710,6 +719,70 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
       alert(err.message || 'فشل حفظ إعدادات عجلة الحظ');
     } finally {
       setSavingWheel(false);
+    }
+  };
+
+  const handleOpenEditDeliveryZone = (order: any) => {
+    const rawZone = String(order?.deliveryZoneName || '');
+    const cleanZone = rawZone
+      .replace(/^\s*\[منطقة مخصصة\]\s*/g, '')
+      .replace(/\s*\[GEO:[^\]]*\]/gi, '')
+      .trim();
+    const hasZonesList = deliveryZones.length > 0;
+    setEditingZoneOrder(order);
+    setZoneAssignMode(hasZonesList ? 'EXISTING' : 'MANUAL');
+    setSelectedExistingZoneId(hasZonesList ? deliveryZones[0].id : '');
+    setManualZoneName(cleanZone);
+    setManualDeliveryFee(String(Number(order?.deliveryFee) || 0));
+    setSaveManualZoneToBranch(false);
+  };
+
+  const handleSaveOrderDeliveryZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingZoneOrder) return;
+
+    if (zoneAssignMode === 'EXISTING') {
+      if (!selectedExistingZoneId) {
+        alert('يرجى اختيار منطقة من قائمة مناطق الفرع');
+        return;
+      }
+    } else {
+      if (manualZoneName.trim().length < 2) {
+        alert('يرجى كتابة اسم المنطقة بشكل صحيح');
+        return;
+      }
+      const feeNum = Number(manualDeliveryFee);
+      if (!Number.isFinite(feeNum) || feeNum < 0) {
+        alert('يرجى إدخال قيمة صحيحة لرسوم التوصيل');
+        return;
+      }
+    }
+
+    try {
+      setSavingOrderZone(true);
+      const res: any = await api.updateBranchOrderDeliveryZone(editingZoneOrder.id, {
+        mode: zoneAssignMode,
+        zoneId: zoneAssignMode === 'EXISTING' ? selectedExistingZoneId : undefined,
+        zoneName: zoneAssignMode === 'MANUAL' ? manualZoneName.trim() : undefined,
+        deliveryFee: zoneAssignMode === 'MANUAL' ? Number(manualDeliveryFee) : undefined,
+        saveToBranchZones: zoneAssignMode === 'MANUAL' ? saveManualZoneToBranch : false,
+      });
+
+      if (res?.createdZone) {
+        setDeliveryZones((prev: any[]) => [...prev, res.createdZone]);
+      }
+      if (res?.order) {
+        setOrders((prev: any[]) => prev.map((o: any) => (o.id === res.order.id ? res.order : o)));
+        if (selectedOrderDetails?.id === res.order.id) {
+          setSelectedOrderDetails(res.order);
+        }
+      }
+      setEditingZoneOrder(null);
+      alert('تم تحديث منطقة ورسوم التوصيل وتحديث إجمالي الطلب بنجاح! ✅');
+    } catch (err: any) {
+      alert(err?.message || 'فشل تحديث منطقة ورسوم التوصيل');
+    } finally {
+      setSavingOrderZone(false);
     }
   };
 
@@ -1357,6 +1430,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
               setSelectedDriverId(order.driverId || '');
             }}
             onSelectOrderDetails={(order) => setSelectedOrderDetails(order)}
+            onOpenEditDeliveryZone={handleOpenEditDeliveryZone}
           />
         )}
 
@@ -1630,6 +1704,21 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         setConfirmPass={setConfirmPass}
         changingPass={changingPass}
         onChangePassword={handleChangePassword}
+        deliveryZones={deliveryZones}
+        editingZoneOrder={editingZoneOrder}
+        setEditingZoneOrder={setEditingZoneOrder}
+        zoneAssignMode={zoneAssignMode}
+        setZoneAssignMode={setZoneAssignMode}
+        selectedExistingZoneId={selectedExistingZoneId}
+        setSelectedExistingZoneId={setSelectedExistingZoneId}
+        manualZoneName={manualZoneName}
+        setManualZoneName={setManualZoneName}
+        manualDeliveryFee={manualDeliveryFee}
+        setManualDeliveryFee={setManualDeliveryFee}
+        saveManualZoneToBranch={saveManualZoneToBranch}
+        setSaveManualZoneToBranch={setSaveManualZoneToBranch}
+        savingOrderZone={savingOrderZone}
+        onSaveOrderDeliveryZone={handleSaveOrderDeliveryZone}
       />
     </div>
   );

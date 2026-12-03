@@ -1779,6 +1779,26 @@ export const api = {
     return data;
   },
 
+  async updateBranchOrderDeliveryZone(
+    orderId: string,
+    payload: {
+      mode: 'EXISTING' | 'MANUAL';
+      zoneId?: string;
+      zoneName?: string;
+      deliveryFee?: number;
+      saveToBranchZones?: boolean;
+    }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/branch/orders/${orderId}/delivery-zone`, {
+      method: 'PUT',
+      headers: getBranchHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تحديث منطقة ورسوم التوصيل');
+    return data;
+  },
+
   async assignBranchDriver(orderId: string, driverId: string | null) {
     const res = await fetch(`${API_BASE_URL}/branch/orders/${orderId}/assign-driver`, {
       method: 'PUT',

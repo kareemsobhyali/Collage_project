@@ -26,6 +26,7 @@ interface BranchOrdersTabProps {
   onOpenCancelOrder: (order: any) => void;
   onOpenAssignDriver: (order: any) => void;
   onSelectOrderDetails: (order: any) => void;
+  onOpenEditDeliveryZone: (order: any) => void;
 }
 
 export const BranchOrdersTab: React.FC<BranchOrdersTabProps> = ({
@@ -41,6 +42,7 @@ export const BranchOrdersTab: React.FC<BranchOrdersTabProps> = ({
   onOpenCancelOrder,
   onOpenAssignDriver,
   onSelectOrderDetails,
+  onOpenEditDeliveryZone,
 }) => {
   return (
     <div className="space-y-4">
@@ -200,9 +202,30 @@ export const BranchOrdersTab: React.FC<BranchOrdersTabProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-500 truncate flex items-center gap-1">
                     <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                    <span>{order.deliveryAddress || 'استلام من المطعم'}</span>
+                    <span>
+                      {order.orderType === 'PICKUP'
+                        ? 'استلام من المطعم'
+                        : `${order.deliveryZoneName ? `${String(order.deliveryZoneName).replace(/^\s*\[منطقة مخصصة\]\s*/, '')} • ` : ''}${order.addressText || order.deliveryAddress || 'عنوان التوصيل'}`}
+                    </span>
                   </div>
                 </div>
+
+                {order.orderType === 'DELIVERY' &&
+                  String(order.deliveryZoneName || '').startsWith('[منطقة مخصصة]') &&
+                  !['COMPLETED', 'REJECTED', 'CANCELLED'].includes(order.status) && (
+                    <div className="p-2.5 bg-amber-50 border-2 border-amber-300 rounded-2xl text-xs space-y-2">
+                      <div className="text-[11px] font-black text-amber-900">
+                        ⚠️ منطقة مخصصة من العميل: {String(order.deliveryZoneName).replace(/^\s*\[منطقة مخصصة\]\s*/, '')}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenEditDeliveryZone(order)}
+                        className="w-full py-1.5 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-black transition-colors cursor-pointer"
+                      >
+                        تحديد المنطقة / رسوم التوصيل 📍
+                      </button>
+                    </div>
+                  )}
 
                 {/* Items Summary */}
                 <div className="p-2.5 bg-slate-50 rounded-2xl border border-slate-100 space-y-1 text-xs">
@@ -286,17 +309,30 @@ export const BranchOrdersTab: React.FC<BranchOrdersTabProps> = ({
                   );
                 })()}
 
-                {/* Button to propose custom add-on / adjust bill */}
+                {/* Button to propose custom add-on / adjust bill & adjust delivery zone */}
                 {(isPending || isAccepted || isReady) && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenProposeAddon(order)}
-                    className="w-full py-2 px-3 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-black transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-98"
-                    title="اقتراح إضافة صنف خاص أو تعديل الحساب بناءً على طلب العميل"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                    <span>اقتراح إضافة خاصة / تعديل الفاتورة ➕</span>
-                  </button>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProposeAddon(order)}
+                      className="w-full py-2 px-3 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-black transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-98"
+                      title="اقتراح إضافة صنف خاص أو تعديل الحساب بناءً على طلب العميل"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                      <span>اقتراح إضافة خاصة / تعديل الفاتورة ➕</span>
+                    </button>
+
+                    {order.orderType === 'DELIVERY' && !String(order.deliveryZoneName || '').startsWith('[منطقة مخصصة]') && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenEditDeliveryZone(order)}
+                        className="w-full py-1.5 px-3 bg-slate-50 hover:bg-indigo-50 text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>تعديل المنطقة / رسوم التوصيل ({Number(order.deliveryFee) || 0} ج.م)</span>
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {/* Total & Payment Method */}

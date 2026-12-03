@@ -89,6 +89,8 @@ export const FinalOrderConfirmationStep: React.FC<any> = ({
   branchCashbackPct,
   pointsToEarn,
   isPointsFeatureEnabled = false,
+  isCustomZone = false,
+  deliveryZoneName,
 }) => {
   return (
     <>
@@ -271,10 +273,16 @@ export const FinalOrderConfirmationStep: React.FC<any> = ({
               </div>
               {orderType === 'DELIVERY' && (
                 <div className="flex justify-between items-center">
-                  <span>رسوم التوصيل:</span>
-                  <span className="font-bold font-mono text-slate-900">
-                    {deliveryFee > 0 ? `${deliveryFee} ج.م` : 'مجاناً ✨'}
-                  </span>
+                  <span>رسوم التوصيل{deliveryZoneName ? ` (${deliveryZoneName})` : ''}:</span>
+                  {isCustomZone ? (
+                    <span className="font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 text-[11px]">
+                      تُحدد من الفرع ⏳
+                    </span>
+                  ) : (
+                    <span className="font-bold font-mono text-slate-900">
+                      {deliveryFee > 0 ? `${deliveryFee} ج.م` : 'مجاناً ✨'}
+                    </span>
+                  )}
                 </div>
               )}
               {appliedPromo && discount > 0 && (

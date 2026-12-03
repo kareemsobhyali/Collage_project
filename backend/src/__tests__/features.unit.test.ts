@@ -31,6 +31,10 @@ import {
   sanitizeZoneNameForMatch,
   isValidDeliveryZoneSelection,
   classifyIncomingOrderItem,
+  CUSTOM_DELIVERY_ZONE_PREFIX,
+  stripCustomDeliveryZonePrefix,
+  formatCustomDeliveryZoneName,
+  recalculateOrderTotalForDeliveryFee,
 } from "../routes/customer/customer.helpers.js";
 import prisma from "../prisma.js";
 import {
@@ -623,5 +627,31 @@ describe("11. Order Reorder Safety & Delivery Zone Selection Validation", () => 
     const matchedExact = isValidDeliveryZoneSelection("المعادي", zones);
     assert.equal(matchedExact.valid, true);
     assert.equal(matchedExact.matchedZone?.fee, 25);
+  });
+
+  it("formats custom unlisted zone names safely and recalculates order totals when branch sets fee", () => {
+    assert.equal(formatCustomDeliveryZoneName(""), null);
+    assert.equal(formatCustomDeliveryZoneName("أ"), null);
+    assert.equal(formatCustomDeliveryZoneName("يرجى اختيار المنطقة"), null);
+    assert.equal(
+      formatCustomDeliveryZoneName("الحي الثامن - التجمع"),
+      `${CUSTOM_DELIVERY_ZONE_PREFIX}الحي الثامن - التجمع`
+    );
+    assert.equal(
+      stripCustomDeliveryZonePrefix(`${CUSTOM_DELIVERY_ZONE_PREFIX}الحي الثامن [GEO:30,31,3]`),
+      "الحي الثامن"
+    );
+
+    const standardRecalc = recalculateOrderTotalForDeliveryFee(
+      { subtotal: 120, discount: 20, walletDiscount: 10, isFreeDeliveryPromo: false },
+      25
+    );
+    assert.deepEqual(standardRecalc, { deliveryFee: 25, discount: 20, total: 115 });
+
+    const freeDelivRecalc = recalculateOrderTotalForDeliveryFee(
+      { subtotal: 120, discount: 0, walletDiscount: 0, isFreeDeliveryPromo: true },
+      30
+    );
+    assert.deepEqual(freeDelivRecalc, { deliveryFee: 30, discount: 30, total: 120 });
   });
 });

@@ -134,6 +134,7 @@ export const OrderDetailedTicketView: React.FC<any> = ({
   handleAssignDriver,
   handleOpenReturnModal,
   handleUpdateStatus,
+  handleOpenEditZoneModal,
 }) => {
         const dOrder = detailedOrder;
         const isPending = dOrder.status === 'PENDING';
@@ -507,13 +508,40 @@ export const OrderDetailedTicketView: React.FC<any> = ({
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-200/80 flex items-start gap-1.5 text-slate-700 font-bold">
-                      <MapPin className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                      <span className="leading-snug">
-                        {dOrder.orderType === 'PICKUP'
-                          ? 'استلام شخصي من الفرع'
-                          : `${dOrder.deliveryZoneName ? `${dOrder.deliveryZoneName} • ` : ''}${getDisplayAddress(dOrder.deliveryLocation || dOrder.addressText, 'موقع العميل')}`}
-                      </span>
+                    <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                      <div className="flex items-start gap-1.5 text-slate-700 font-bold">
+                        <MapPin className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
+                        <span className="leading-snug">
+                          {dOrder.orderType === 'PICKUP'
+                            ? 'استلام شخصي من الفرع'
+                            : `${dOrder.deliveryZoneName ? `${String(dOrder.deliveryZoneName).replace(/^\s*\[منطقة مخصصة\]\s*/, '')} • ` : ''}${getDisplayAddress(dOrder.deliveryLocation || dOrder.addressText, 'موقع العميل')}`}
+                        </span>
+                      </div>
+
+                      {dOrder.orderType === 'DELIVERY' && !isCompleted && !isRejected && handleOpenEditZoneModal && (
+                        String(dOrder.deliveryZoneName || '').startsWith('[منطقة مخصصة]') ? (
+                          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1.5">
+                            <div className="text-[11px] font-black text-amber-900">
+                              ⚠️ منطقة غير مدرجة: {String(dOrder.deliveryZoneName).replace(/^\s*\[منطقة مخصصة\]\s*/, '')}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditZoneModal(dOrder)}
+                              className="w-full py-1.5 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-black transition-colors cursor-pointer"
+                            >
+                              تحديد المنطقة ورسوم التوصيل 📍
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditZoneModal(dOrder)}
+                            className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            تعديل المنطقة / الرسوم ({Number(dOrder.deliveryFee) || 0} ج.م)
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
 

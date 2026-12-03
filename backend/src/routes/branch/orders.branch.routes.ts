@@ -12,6 +12,11 @@ import { awardLoyaltyPointsIfCompleted, activateWheelPrizeIfCompleted, sendOrder
 import { canDriverServeBranch, isOrderAcceptedByDriver, clearOrderAcceptedByDriver } from "../../services/driver.service.js";
 import { restoreFlashDealsForOrder } from "../../services/flashDeal.service.js";
 import { findBestSmartDriverForBranch } from "../../services/dispatch.service.js";
+import {
+  sanitizeZoneNameForMatch,
+  stripCustomDeliveryZonePrefix,
+  recalculateOrderTotalForDeliveryFee,
+} from "../customer/customer.helpers.js";
 
 const router = Router();
 
@@ -428,6 +433,146 @@ router.post("/orders/:id/propose-addon", async (req: AuthRequest, res: Response)
   } catch (error: any) {
     console.error("Propose addon error:", error);
     res.status(500).json({ error: "فشل إرسال اقتراح الإضافة للعميل" });
+  }
+});
+
+// 17.6 تحديث منطقة التوصيل ورسوم التوصيل للطلب من جهة الفرع (اختيار منطقة موجودة أو كتابة منطقة + سعر يدوياً)
+router.put("/orders/:id/delivery-zone", async (req: AuthRequest, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const branchId = req.branch!.branchId;
+    const { mode, zoneId, zoneName, deliveryFee, saveToBranchZones } = req.body || {};
+
+    const order = await prisma.order.findFirst({
+      where: { id, branchId },
+    });
+
+    if (!order) {
+      res.status(404).json({ error: "الطلب غير موجود أو لا يتبع هذا الفرع" });
+      return;
+    }
+
+    if (order.orderType !== "DELIVERY") {
+      res.status(400).json({ error: "هذا الطلب استلام من الفرع ولا يتطلب منطقة توصيل" });
+      return;
+    }
+
+    if (["COMPLETED", "REJECTED", "CANCELLED"].includes(order.status)) {
+      res.status(400).json({ error: "لا يمكن تعديل منطقة التوصيل لطلب مكتمل أو ملغي" });
+      return;
+    }
+
+    let finalZoneName = "";
+    let finalFee = 0;
+    let createdZone: any = null;
+
+    if (mode === "EXISTING" || (zoneId && mode !== "MANUAL")) {
+      const zone = await prisma.branchDeliveryZone.findFirst({
+        where: { id: String(zoneId || ""), branchId },
+      });
+      if (!zone) {
+        res.status(400).json({ error: "المنطقة المختارة غير موجودة ضمن مناطق الفرع" });
+        return;
+      }
+      finalZoneName = sanitizeZoneNameForMatch(zone.name) || zone.name.trim();
+      finalFee = Math.max(0, Number(zone.fee) || 0);
+    } else {
+      finalZoneName = stripCustomDeliveryZonePrefix(String(zoneName || "")).slice(0, 120);
+      if (finalZoneName.length < 2) {
+        res.status(400).json({ error: "يرجى كتابة اسم منطقة التوصيل بشكل صحيح" });
+        return;
+      }
+      const parsedFee = Number(deliveryFee);
+      if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+        res.status(400).json({ error: "يرجى إدخال قيمة صحيحة لرسوم التوصيل (0 أو أكثر)" });
+        return;
+      }
+      finalFee = Number(parsedFee.toFixed(2));
+
+      if (Boolean(saveToBranchZones)) {
+        const existingZones = await prisma.branchDeliveryZone.findMany({ where: { branchId } });
+        const alreadyExists = existingZones.some(
+          (z) => sanitizeZoneNameForMatch(z.name).toLowerCase() === finalZoneName.toLowerCase()
+        );
+        if (!alreadyExists) {
+          createdZone = await prisma.branchDeliveryZone.create({
+            data: {
+              branchId,
+              name: finalZoneName,
+              fee: finalFee,
+            },
+          });
+        }
+      }
+    }
+
+    let isFreeDeliveryPromo = false;
+    if (order.promoCode) {
+      const promo = await prisma.promoCode.findUnique({ where: { code: order.promoCode } });
+      if (promo?.discountType === "FREE_DELIVERY") {
+        isFreeDeliveryPromo = true;
+      }
+    }
+
+    const totals = recalculateOrderTotalForDeliveryFee(
+      {
+        subtotal: order.subtotal,
+        discount: order.discount,
+        walletDiscount: order.walletDiscount,
+        isFreeDeliveryPromo,
+      },
+      finalFee
+    );
+
+    const updatedOrder = await prisma.order.update({
+      where: { id },
+      data: {
+        deliveryZoneName: finalZoneName,
+        deliveryFee: totals.deliveryFee,
+        discount: totals.discount,
+        total: totals.total,
+      },
+      include: {
+        items: true,
+        branch: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            address: true,
+            logoUrl: true,
+            spinWheelEnabled: true,
+            cashbackEnabled: true,
+            cashbackPercentage: true,
+          },
+        },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            isBlocked: true,
+            restaurantNotes: true,
+            _count: { select: { orders: true } },
+          },
+        },
+        driver: { select: { id: true, name: true, phone: true } },
+      },
+    });
+
+    const enrichedUpdated = {
+      ...updatedOrder,
+      isDriverAccepted:
+        Boolean(updatedOrder.driverPickedUpAt) ||
+        (updatedOrder.driverId ? await isOrderAcceptedByDriver(id, updatedOrder.driverId) : false),
+    };
+
+    notifyOrderStatusChanged(id, branchId, enrichedUpdated, enrichedUpdated.driverId || undefined);
+
+    res.json({ success: true, order: enrichedUpdated, createdZone });
+  } catch (error: any) {
+    console.error("Update order delivery zone error:", error);
+    res.status(500).json({ error: "فشل تحديث منطقة ورسوم التوصيل للطلب" });
   }
 });
 

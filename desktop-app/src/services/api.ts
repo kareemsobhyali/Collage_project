@@ -308,6 +308,27 @@ export const api = {
     return data;
   },
 
+  // تحديث منطقة ورسوم التوصيل لطلب من جهة الكاشير
+  async updateOrderDeliveryZone(
+    orderId: string,
+    payload: {
+      mode: 'EXISTING' | 'MANUAL';
+      zoneId?: string;
+      zoneName?: string;
+      deliveryFee?: number;
+      saveToBranchZones?: boolean;
+    }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/branch/orders/${orderId}/delivery-zone`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تحديث منطقة ورسوم التوصيل');
+    return data;
+  },
+
   // 4. المنيو
   async getMenu() {
     const res = await fetch(`${API_BASE_URL}/branch/menu`, {

@@ -297,6 +297,90 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   // Payment Proof Modal
   const [viewingProofUrl, setViewingProofUrl] = useState<string | null>(null);
 
+  // Branch Delivery Zones & Custom Zone Assignment State
+  const [branchDeliveryZones, setBranchDeliveryZones] = useState<any[]>(
+    Array.isArray(branch?.deliveryZones) ? branch.deliveryZones : []
+  );
+  const [editingZoneOrder, setEditingZoneOrder] = useState<any | null>(null);
+  const [zoneAssignMode, setZoneAssignMode] = useState<'EXISTING' | 'MANUAL'>('EXISTING');
+  const [selectedExistingZoneId, setSelectedExistingZoneId] = useState<string>('');
+  const [manualZoneName, setManualZoneName] = useState<string>('');
+  const [manualDeliveryFee, setManualDeliveryFee] = useState<string>('0');
+  const [saveManualZoneToBranch, setSaveManualZoneToBranch] = useState<boolean>(false);
+  const [savingOrderZone, setSavingOrderZone] = useState<boolean>(false);
+
+  useEffect(() => {
+    api.getDeliveryZones()
+      .then((zones: any) => {
+        if (Array.isArray(zones)) {
+          setBranchDeliveryZones(zones);
+        }
+      })
+      .catch(() => {});
+  }, [branch?.id]);
+
+  const handleOpenEditZoneModal = (order: any) => {
+    const rawZone = String(order?.deliveryZoneName || '');
+    const strippedZone = rawZone.replace(/^\s*\[منطقة مخصصة\]\s*/g, '').replace(/\s*\[GEO:[^\]]*\]/gi, '').trim();
+    const hasZonesList = branchDeliveryZones.length > 0;
+    setEditingZoneOrder(order);
+    setZoneAssignMode(hasZonesList ? 'EXISTING' : 'MANUAL');
+    setSelectedExistingZoneId(hasZonesList ? branchDeliveryZones[0].id : '');
+    setManualZoneName(strippedZone);
+    setManualDeliveryFee(String(Number(order?.deliveryFee) || 0));
+    setSaveManualZoneToBranch(false);
+  };
+
+  const handleSaveOrderDeliveryZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingZoneOrder) return;
+
+    if (zoneAssignMode === 'EXISTING') {
+      if (!selectedExistingZoneId) {
+        toast.warning('يرجى اختيار منطقة من قائمة مناطق الفرع');
+        return;
+      }
+    } else {
+      if (manualZoneName.trim().length < 2) {
+        toast.warning('يرجى كتابة اسم المنطقة بشكل صحيح');
+        return;
+      }
+      const feeNum = Number(manualDeliveryFee);
+      if (!Number.isFinite(feeNum) || feeNum < 0) {
+        toast.warning('يرجى إدخال قيمة صحيحة لرسوم التوصيل');
+        return;
+      }
+    }
+
+    try {
+      setSavingOrderZone(true);
+      const res: any = await api.updateOrderDeliveryZone(editingZoneOrder.id, {
+        mode: zoneAssignMode,
+        zoneId: zoneAssignMode === 'EXISTING' ? selectedExistingZoneId : undefined,
+        zoneName: zoneAssignMode === 'MANUAL' ? manualZoneName.trim() : undefined,
+        deliveryFee: zoneAssignMode === 'MANUAL' ? Number(manualDeliveryFee) : undefined,
+        saveToBranchZones: zoneAssignMode === 'MANUAL' ? saveManualZoneToBranch : false,
+      });
+
+      if (res?.createdZone) {
+        setBranchDeliveryZones((prev: any[]) => [...prev, res.createdZone]);
+      }
+      if (res?.order) {
+        if (detailedOrder?.id === editingZoneOrder.id) {
+          setDetailedOrder(res.order);
+        }
+        onOptimisticOrderUpdate?.(editingZoneOrder.id, res.order);
+      }
+      toast.success('تم تحديث منطقة ورسوم التوصيل وتحديث إجمالي الطلب بنجاح ✅');
+      setEditingZoneOrder(null);
+      onRefreshOrders();
+    } catch (err: any) {
+      toast.error(err?.message || 'فشل تحديث منطقة التوصيل');
+    } finally {
+      setSavingOrderZone(false);
+    }
+  };
+
   // Drivers Management & Assignment State
   const [drivers, setDrivers] = useState<any[]>([]);
   const [selectedDriverMap, setSelectedDriverMap] = useState<Record<string, string>>({});
@@ -323,7 +407,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       viewingProofUrl ||
       editingCustomerCRM ||
       printingOrder ||
-      trackingOrderMap
+      trackingOrderMap ||
+      editingZoneOrder
     )
   );
 
@@ -668,6 +753,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           handleAssignDriver={handleAssignDriver}
           handleOpenReturnModal={handleOpenReturnModal}
           handleUpdateStatus={handleUpdateStatus}
+          handleOpenEditZoneModal={handleOpenEditZoneModal}
         />
       ) : (
         <OrdersGridAndFilterSection
@@ -697,6 +783,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           readyOrders={readyOrders}
           completedOrders={completedOrders}
           sortedOrders={sortedOrders}
+          handleOpenEditZoneModal={handleOpenEditZoneModal}
         />
       )}
 
@@ -758,6 +845,21 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         handleConfirmDirectReturn={handleConfirmDirectReturn}
         handleConfirmReject={handleConfirmReject}
         handleConfirmAccept={handleConfirmAccept}
+        branchDeliveryZones={branchDeliveryZones}
+        editingZoneOrder={editingZoneOrder}
+        setEditingZoneOrder={setEditingZoneOrder}
+        zoneAssignMode={zoneAssignMode}
+        setZoneAssignMode={setZoneAssignMode}
+        selectedExistingZoneId={selectedExistingZoneId}
+        setSelectedExistingZoneId={setSelectedExistingZoneId}
+        manualZoneName={manualZoneName}
+        setManualZoneName={setManualZoneName}
+        manualDeliveryFee={manualDeliveryFee}
+        setManualDeliveryFee={setManualDeliveryFee}
+        saveManualZoneToBranch={saveManualZoneToBranch}
+        setSaveManualZoneToBranch={setSaveManualZoneToBranch}
+        savingOrderZone={savingOrderZone}
+        handleSaveOrderDeliveryZone={handleSaveOrderDeliveryZone}
       />
     </div>
   );
