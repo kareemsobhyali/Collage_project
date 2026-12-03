@@ -533,8 +533,10 @@ export function App() {
         });
     }
   }, [requestedBranchKey, isAdminRoute, showDriverPortal, showBranchPortal]);
-  // مفتاح تخزين السلة في ذاكرة المتصفح المحلية
+  // مفتاح تخزين السلة ووقت آخر تحديث لها في ذاكرة المتصفح المحلية
   const CART_STORAGE_KEY = 'unifood_customer_cart';
+  const CART_TIMESTAMP_KEY = 'unifood_cart_updated_at';
+  const STALE_CART_THRESHOLD_MS = 60 * 60 * 1000; // ساعة كاملة (60 دقيقة)
 
   const [cart, setCart] = useState<any[]>(() => {
     try {
@@ -549,28 +551,63 @@ export function App() {
     return [];
   });
 
-  // مزامنة السلة في localStorage تلقائياً عند أي إضافة أو حذف أو تعديل
+  const cartUpdatedAtRef = useRef<number | null>(null);
+  if (cartUpdatedAtRef.current === null) {
+    try {
+      const rawTs = localStorage.getItem(CART_TIMESTAMP_KEY);
+      const parsedTs = rawTs ? Number(rawTs) : NaN;
+      if (Number.isFinite(parsedTs) && parsedTs > 0) {
+        cartUpdatedAtRef.current = parsedTs;
+      } else if (cart.length > 0) {
+        const now = Date.now();
+        cartUpdatedAtRef.current = now;
+        localStorage.setItem(CART_TIMESTAMP_KEY, String(now));
+      }
+    } catch (_e) {}
+  }
+
+  const touchCartTimestamp = () => {
+    const now = Date.now();
+    cartUpdatedAtRef.current = now;
+    try {
+      localStorage.setItem(CART_TIMESTAMP_KEY, String(now));
+    } catch (_e) {}
+  };
+
+  const isCartStale = () => {
+    let ts = cartUpdatedAtRef.current;
+    if (!ts) {
+      try {
+        const rawTs = localStorage.getItem(CART_TIMESTAMP_KEY);
+        const parsedTs = rawTs ? Number(rawTs) : NaN;
+        if (Number.isFinite(parsedTs) && parsedTs > 0) {
+          ts = parsedTs;
+        }
+      } catch (_e) {}
+    }
+    return Boolean(ts && Date.now() - ts >= STALE_CART_THRESHOLD_MS);
+  };
+
+  const handleUpdateCart = (nextCart: any[]) => {
+    setCart(nextCart);
+    if (nextCart.length > 0) {
+      touchCartTimestamp();
+    }
+  };
+
+  // مزامنة السلة في localStorage تلقائياً بدون المساس بوقت آخر إضافة
   useEffect(() => {
     try {
       if (cart && cart.length > 0) {
         localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
       } else {
         localStorage.removeItem(CART_STORAGE_KEY);
+        localStorage.removeItem(CART_TIMESTAMP_KEY);
+        cartUpdatedAtRef.current = null;
       }
     } catch (_e) {}
   }, [cart]);
 
-  // مؤشر وجود أصناف محفوظة من جلسة سابقة لتنبيه العميل عند الرغبة في الإضافة
-  const [hasRestoredCartPrompt, setHasRestoredCartPrompt] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(CART_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) && parsed.length > 0;
-      }
-    } catch (_e) {}
-    return false;
-  });
   const [pendingItemToAdd, setPendingItemToAdd] = useState<any | null>(null);
   const [showRestoredCartModal, setShowRestoredCartModal] = useState<boolean>(false);
 
@@ -1775,14 +1812,15 @@ export function App() {
         alert(err.message || 'فشل إضافة الصنف للسلة الجماعية');
       }
     }
-    // إذا كانت هناك أصناف سابقة مستعادة من جلسة سابقة، ننبه العميل هل يريد الإكمال عليها أم إفراغها
-    if (hasRestoredCartPrompt && cart.length > 0) {
+    // إذا مر أكثر من ساعة على الأصناف الموجودة في السلة، ننبه العميل هل يريد الإكمال عليها أم إفراغها
+    if (cart.length > 0 && isCartStale()) {
       setPendingItemToAdd(itemToAdd);
       setShowRestoredCartModal(true);
       return;
     }
 
     setCart([...cart, { ...itemToAdd, branchId: selectedBranch?.id || cart[0]?.branchId }]);
+    touchCartTimestamp();
     setActivationToast('تمت إضافة الصنف إلى السلة بنجاح 🛒');
     setTimeout(() => setActivationToast(null), 2500);
   };
@@ -1790,8 +1828,8 @@ export function App() {
   const handleKeepRestoredAndAdd = () => {
     if (pendingItemToAdd) {
       setCart([...cart, { ...pendingItemToAdd, branchId: selectedBranch?.id || cart[0]?.branchId }]);
+      touchCartTimestamp();
     }
-    setHasRestoredCartPrompt(false);
     setShowRestoredCartModal(false);
     setPendingItemToAdd(null);
     setActivationToast('تمت إضافة الصنف واستكمال سلتك السابقة بنجاح 🛒');
@@ -1801,10 +1839,10 @@ export function App() {
   const handleClearRestoredAndAdd = () => {
     if (pendingItemToAdd) {
       setCart([{ ...pendingItemToAdd, branchId: selectedBranch?.id }]);
+      touchCartTimestamp();
     } else {
       setCart([]);
     }
-    setHasRestoredCartPrompt(false);
     setShowRestoredCartModal(false);
     setPendingItemToAdd(null);
     setActivationToast('تم إفراغ السلة السابقة وبدء طلب جديد بنجاح 🛒');
@@ -1892,6 +1930,7 @@ export function App() {
     }
 
     setCart(reorderedItems);
+    touchCartTimestamp();
     setShowMyOrdersModal(false);
     setShowCartModal(true);
 
@@ -2208,7 +2247,7 @@ export function App() {
           branch={selectedBranch}
           user={user}
           groupCartDetails={groupCartDetailsForCheckout}
-          onUpdateCart={setCart}
+          onUpdateCart={handleUpdateCart}
           onRequireAuth={() => setShowAuthModal(true)}
           onOrderSuccess={(createdOrder) => {
             setTrackingOrder(createdOrder);
@@ -2413,7 +2452,7 @@ export function App() {
                 لديك أصناف سابقة في السلة! 🛒
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                يوجد لديك <strong className="text-amber-700 font-black">{cart.reduce((s, i) => s + (i.quantity || 1), 0)} أصناف</strong> في السلة بقيمة <strong className="text-slate-900 font-black">{cart.reduce((s, i) => s + (i.totalPrice || ((i.unitPrice || 0) * (i.quantity || 1))), 0)} ج.م</strong> من زيارتك السابقة.
+                مر أكثر من ساعة على وجود <strong className="text-amber-700 font-black">{cart.reduce((s, i) => s + (i.quantity || 1), 0)} أصناف</strong> في السلة بقيمة <strong className="text-slate-900 font-black">{cart.reduce((s, i) => s + (i.totalPrice || ((i.unitPrice || 0) * (i.quantity || 1))), 0)} ج.م</strong>.
               </p>
               <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-right text-[11px] text-slate-700">
                 <span className="font-bold text-slate-400 block mb-0.5">الصنف الجديد المراد إضافته:</span>

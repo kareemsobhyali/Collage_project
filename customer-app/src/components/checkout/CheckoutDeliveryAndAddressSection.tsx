@@ -45,6 +45,7 @@ import {
   getDisplayAddress,
   getNearestLocationName,
   extractCoordinatesFromAddress,
+  extractZoneFromAddress,
   getStoredClientCoords,
   isBranchInDeliveryZone,
   cleanZoneName,
@@ -121,6 +122,7 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
   isOutOfDeliveryZone,
   acquireGpsLocation,
   handleDeleteSavedAddress,
+  handleSelectSavedAddress,
   hasZones,
   setIsZoneModalOpen,
   autoDetectedZoneName,
@@ -479,11 +481,13 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
               {/* أزرار اختيار العناوين المحفوظة أو إضافة عنوان جديد */}
               {savedAddresses.length > 0 && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black text-slate-700">
-                      اختر من عناوينك المحفوظة:
+                      {isUsingSavedAddress
+                        ? 'اختر من عناوينك المحفوظة:'
+                        : 'اختر من عناوينك المحفوظة أو اكتب عنواناً جديداً بالأسفل:'}
                     </span>
-                    {!isWritingNewAddress ? (
+                    {isUsingSavedAddress && (
                       <button
                         type="button"
                         onClick={() => {
@@ -495,28 +499,10 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
                             acquireGpsLocation({ silent: false, overwriteWrittenText: true });
                           }
                         }}
-                        className="text-[11px] font-black text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-xl transition-colors flex items-center gap-1 cursor-pointer"
+                        className="text-[11px] font-black text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-xl transition-colors flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                         <span>عنوان جديد</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const firstSaved = savedAddresses[0];
-                          if (firstSaved) {
-                            setIsWritingNewAddress(false);
-                            setSelectedAddressId(firstSaved.id);
-                            setAddressTitle(firstSaved.title);
-                            const savedCoords = extractCoordinatesFromAddress(firstSaved.details);
-                            if (savedCoords) setCapturedCoords(savedCoords);
-                            setAddressText(firstSaved.details);
-                          }
-                        }}
-                        className="text-[11px] font-bold text-slate-600 hover:text-indigo-700 underline cursor-pointer"
-                      >
-                        الرجوع للعناوين المحفوظة
                       </button>
                     )}
                   </div>
@@ -525,31 +511,12 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
                     {savedAddresses.map((addr: any) => {
                       const isSelected = !isWritingNewAddress && selectedAddressId === addr.id;
                       const hasGpsTag = Boolean(extractCoordinatesFromAddress(addr.details));
+                      const savedZone = extractZoneFromAddress(addr.details);
 
                       return (
                         <div
                           key={addr.id}
-                          onClick={() => {
-                            setIsWritingNewAddress(false);
-                            setSelectedAddressId(addr.id);
-                            setAddressTitle(addr.title);
-                            const savedCoords = extractCoordinatesFromAddress(addr.details);
-                            if (savedCoords) {
-                              setCapturedCoords(savedCoords);
-                              setAddressText(addr.details);
-                            } else if (capturedCoords) {
-                              setAddressText(
-                                formatAddressWithCoordinates(
-                                  addr.details,
-                                  capturedCoords.lat,
-                                  capturedCoords.lng
-                                )
-                              );
-                            } else {
-                              setAddressText(addr.details);
-                              acquireGpsLocation({ silent: true, overwriteWrittenText: false });
-                            }
-                          }}
+                          onClick={() => handleSelectSavedAddress(addr)}
                           className={`p-2.5 rounded-2xl text-right border transition-all cursor-pointer flex items-start justify-between gap-2 text-xs ${
                             isSelected
                               ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm ring-2 ring-indigo-200'
@@ -557,13 +524,24 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
                           }`}
                         >
                           <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <MapPin
                                 className={`w-3.5 h-3.5 shrink-0 ${
                                   isSelected ? 'text-amber-300' : 'text-indigo-600'
                                 }`}
                               />
                               <span className="font-black text-xs truncate">{addr.title}</span>
+                              {savedZone && (
+                                <span
+                                  className={`text-[9px] px-1.5 py-0.5 rounded font-black shrink-0 ${
+                                    isSelected
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                  }`}
+                                >
+                                  {savedZone.zoneName}
+                                </span>
+                              )}
                               {hasGpsTag && (
                                 <span
                                   className={`text-[9px] px-1.5 py-0.5 rounded font-black shrink-0 ${
@@ -652,6 +630,15 @@ export const CheckoutDeliveryAndAddressSection: React.FC<any> = ({
               ) : (
                 /* الحالة (ب): إدخال عنوان توصيل جديد — خطوتان واضحتان بدون أي تكرار */
                 <div className="space-y-3 animate-fadeIn">
+                  {savedAddresses.length > 0 && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <div className="h-px flex-1 bg-slate-200" />
+                      <span className="text-[11px] font-black text-slate-500 shrink-0">
+                        أو اكتب عنوان توصيل جديد
+                      </span>
+                      <div className="h-px flex-1 bg-slate-200" />
+                    </div>
+                  )}
                   {/* الخطوة 1: بطاقة تحديد الموقع الجغرافي (GPS أو اختيار من الخريطة التفاعلية) */}
                   <div
                     className={`p-3 rounded-2xl border transition-all space-y-2.5 ${

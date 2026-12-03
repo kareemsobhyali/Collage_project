@@ -18,7 +18,6 @@ import {
   RotateCw,
   Plus,
   Minus,
-  Clock,
   Wallet,
   Gift,
   Navigation,
@@ -41,6 +40,9 @@ import { LocationPickerModal, type LocationPickerResult } from './LocationPicker
 import { requestPushPermission } from '../services/notifications';
 import {
   formatAddressWithCoordinates,
+  formatAddressWithZone,
+  extractZoneFromAddress,
+  stripZoneFromAddress,
   cleanAddressText,
   getDisplayAddress,
   getNearestLocationName,
@@ -66,8 +68,6 @@ interface CartCheckoutModalProps {
 }
 
 import {
-  formatWorkingDaysArabic,
-  formatTime12Arabic,
   ADDRESS_QUICK_CHIPS,
   SAVE_ADDRESS_PRESETS,
   ORDER_NOTE_CHIPS,
@@ -235,7 +235,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
   const [addressText, setAddressText] = useState('');
   const [addressTitle, setAddressTitle] = useState('');
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
-  const [isWritingNewAddress, setIsWritingNewAddress] = useState(false);
+  const [isWritingNewAddress, setIsWritingNewAddress] = useState(true);
 
   // حقول العنوان الجديد المقسمة بشكل واضح وسهل للعميل بدون أي تكرار
   const [streetArea, setStreetArea] = useState('');
@@ -466,21 +466,6 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
         .then((res) => {
           if (Array.isArray(res)) {
             setSavedAddresses(res);
-            const def = res.find((a: any) => a.isDefault) || res[0];
-            if (def && !selectedAddressId && !isWritingNewAddress) {
-              const existingSavedCoords = extractCoordinatesFromAddress(def.details);
-              if (existingSavedCoords) {
-                setCapturedCoords(existingSavedCoords);
-                setAddressText(def.details);
-              } else if (capturedCoords) {
-                setAddressText(formatAddressWithCoordinates(def.details, capturedCoords.lat, capturedCoords.lng));
-              } else {
-                setAddressText(def.details);
-              }
-              setAddressTitle(def.title);
-              setSelectedAddressId(def.id);
-              setIsWritingNewAddress(false);
-            }
           }
         })
         .catch(() => {});
@@ -536,20 +521,10 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
       const remaining = savedAddresses.filter((a) => a.id !== id);
       setSavedAddresses(remaining);
       if (selectedAddressId === id) {
-        if (remaining.length > 0) {
-          const nextAddr = remaining[0];
-          setSelectedAddressId(nextAddr.id);
-          setIsWritingNewAddress(false);
-          setAddressTitle(nextAddr.title);
-          const nextCoords = extractCoordinatesFromAddress(nextAddr.details);
-          if (nextCoords) setCapturedCoords(nextCoords);
-          setAddressText(nextAddr.details);
-        } else {
-          setSelectedAddressId(null);
-          setIsWritingNewAddress(true);
-          if (detectedPlaceLabel && !streetArea.trim()) {
-            setStreetArea(detectedPlaceLabel);
-          }
+        setSelectedAddressId(null);
+        setIsWritingNewAddress(true);
+        if (detectedPlaceLabel && !streetArea.trim()) {
+          setStreetArea(detectedPlaceLabel);
         }
       }
     } catch (err: any) {
@@ -605,6 +580,53 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     setIsZoneModalOpen(false);
     setZoneSearchQuery('');
     setError(null);
+  };
+
+  const normalizeZoneCompare = (text: string) =>
+    (text || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/[ة]/g, 'ه')
+      .replace(/[ى]/g, 'ي')
+      .replace(/[ًٌٍَُِّْـ]/g, '');
+
+  const handleSelectSavedAddress = (addr: any) => {
+    if (!addr) return;
+    setIsWritingNewAddress(false);
+    setSelectedAddressId(addr.id);
+    setAddressTitle(addr.title || '');
+    const cleanedDetails = stripZoneFromAddress(addr.details);
+    const savedCoords = extractCoordinatesFromAddress(cleanedDetails);
+    if (savedCoords) {
+      setCapturedCoords(savedCoords);
+      setAddressText(cleanedDetails);
+    } else if (capturedCoords) {
+      setAddressText(
+        formatAddressWithCoordinates(
+          cleanedDetails,
+          capturedCoords.lat,
+          capturedCoords.lng
+        )
+      );
+    } else {
+      setAddressText(cleanedDetails);
+      acquireGpsLocation({ silent: true, overwriteWrittenText: false });
+    }
+
+    const savedZone = extractZoneFromAddress(addr.details);
+    if (savedZone && hasZones && Array.isArray(branch.deliveryZones)) {
+      const targetNormalized = normalizeZoneCompare(savedZone.zoneName);
+      const matchedZone = branch.deliveryZones.find((z: any) => {
+        const zClean = normalizeZoneCompare(cleanZoneName(z.name));
+        return zClean === targetNormalized;
+      });
+      if (matchedZone) {
+        handleSelectStandardZone(matchedZone.id);
+      } else {
+        handleSelectCustomZone(savedZone.zoneName);
+      }
+    }
   };
 
   // تصفية مناطق التوصيل لحظياً مع تطبيع الحروف العربية
@@ -1233,9 +1255,9 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     }
 
     const finalPhone = (user?.phone || customerPhone || '').trim();
-    let finalDeliveryAddress = isUsingSavedAddress
-      ? addressText.trim()
-      : composedNewAddressDetails.trim();
+    let finalDeliveryAddress = stripZoneFromAddress(
+      isUsingSavedAddress ? addressText.trim() : composedNewAddressDetails.trim()
+    );
 
     if (orderType === 'DELIVERY') {
       const coords = extractCoordinatesFromAddress(addressText) || capturedCoords;
@@ -1253,6 +1275,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
           finalDeliveryAddress = formatAddressWithCoordinates(cleanComposed, coords.lat, coords.lng);
         }
       }
+      finalDeliveryAddress = stripZoneFromAddress(finalDeliveryAddress);
     }
 
     try {
@@ -1320,7 +1343,10 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
           saveLabelPreset === 'أخرى'
             ? customSaveLabel.trim() || streetArea.trim().slice(0, 25) || detectedPlaceLabel || 'عنواني'
             : saveLabelPreset;
-        api.addAddress(chosenPresetLabel, finalDeliveryAddress, savedAddresses.length === 0).catch(() => {});
+        const detailsToSave = deliveryZoneName
+          ? formatAddressWithZone(finalDeliveryAddress, deliveryZoneName, hasCustomZoneEntered)
+          : finalDeliveryAddress;
+        api.addAddress(chosenPresetLabel, detailsToSave, savedAddresses.length === 0).catch(() => {});
       }
 
       onOrderSuccess(res.order);
@@ -1418,19 +1444,6 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               </h3>
               <div className="flex items-center gap-2 text-[11px] text-slate-500">
                 <span>{cart.reduce((acc, i) => acc + i.quantity, 0)} أصناف في السلة</span>
-                {branch.openingTime && branch.closingTime && (
-                  <>
-                    <span>•</span>
-                    <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
-                      <Clock className="w-3 h-3" />
-                      <span>
-                        {formatTime12Arabic(branch.openingTime)} -{' '}
-                        {formatTime12Arabic(branch.closingTime)} (
-                        {formatWorkingDaysArabic(branch.workingDays)})
-                      </span>
-                    </span>
-                  </>
-                )}
               </div>
             </div>
           </div>
@@ -1578,6 +1591,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                   isOutOfDeliveryZone={isOutOfDeliveryZone}
                   acquireGpsLocation={acquireGpsLocation}
                   handleDeleteSavedAddress={handleDeleteSavedAddress}
+                  handleSelectSavedAddress={handleSelectSavedAddress}
                   hasZones={hasZones}
                   setIsZoneModalOpen={setIsZoneModalOpen}
                   autoDetectedZoneName={autoDetectedZoneName}

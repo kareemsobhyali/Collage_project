@@ -45,7 +45,8 @@ import {
   formatAddressWithCoordinates, 
   cleanAddressText,
   getDisplayAddress,
-  extractCoordinatesFromAddress
+  extractCoordinatesFromAddress,
+  extractZoneFromAddress
 } from '../../services/campusLocations';
 
 const SUPPORT_CATEGORIES = [
@@ -528,7 +529,9 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
               </div>
             ) : (
               <div className="space-y-2">
-                {addresses.map((addr: any) => (
+                {addresses.map((addr: any) => {
+                  const savedZone = extractZoneFromAddress(addr.details);
+                  return (
                   <div
                     key={addr.id}
                     className="p-3.5 bg-white hover:bg-indigo-50/20 rounded-2xl border border-slate-200/90 hover:border-indigo-200 transition-all flex items-start justify-between gap-3 text-xs shadow-2xs group"
@@ -536,6 +539,11 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-black text-slate-900 text-xs sm:text-sm">{addr.title}</span>
+                        {savedZone && (
+                          <span className="text-[9px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded-md font-bold">
+                            منطقة: {savedZone.zoneName}
+                          </span>
+                        )}
                         {addr.details?.includes('[GPS:') && (
                           <span className="text-[9px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded-md font-black flex items-center gap-1">
                             <MapPin className="w-2.5 h-2.5 text-emerald-600" />
@@ -562,7 +570,8 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

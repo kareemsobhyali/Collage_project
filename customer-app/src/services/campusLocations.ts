@@ -121,6 +121,43 @@ export function extractCoordinatesFromAddress(addressText?: string | null): { la
 /**
  * تضمين الإحداثيات في نص العنوان بطريقة متوافقة وغير معيقة
  */
+export interface SavedAddressZone {
+  zoneName: string;
+  isCustom: boolean;
+}
+
+export function extractZoneFromAddress(addressText?: string | null): SavedAddressZone | null {
+  if (!addressText) return null;
+  const match = addressText.match(/\[ZONE:(CUSTOM:)?([^\]]+)\]/i);
+  if (!match) return null;
+  const zoneName = match[2].replace(/\s*\[GPS:[^\]]*\]/gi, '').trim();
+  if (!zoneName) return null;
+  return {
+    zoneName,
+    isCustom: Boolean(match[1]),
+  };
+}
+
+export function stripZoneFromAddress(addressText?: string | null): string {
+  if (!addressText) return '';
+  return addressText
+    .replace(/\[ZONE:[^\]]*\]/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function formatAddressWithZone(
+  text: string,
+  zoneName?: string | null,
+  isCustom: boolean = false
+): string {
+  const withoutZone = stripZoneFromAddress(text);
+  const cleanZ = cleanZoneName(zoneName).replace(/[\[\]]/g, '').trim();
+  if (!cleanZ) return withoutZone;
+  const zoneTag = isCustom ? `[ZONE:CUSTOM:${cleanZ}]` : `[ZONE:${cleanZ}]`;
+  return `${zoneTag} ${withoutZone}`.trim();
+}
+
 export function formatAddressWithCoordinates(text: string, lat: number, lng: number): string {
   const clean = cleanAddressText(text);
   return `[GPS:${lat.toFixed(6)},${lng.toFixed(6)}] ${clean}`.trim();
@@ -132,6 +169,7 @@ export function formatAddressWithCoordinates(text: string, lat: number, lng: num
 export function cleanAddressText(addressText?: string | null): string {
   if (!addressText) return '';
   return addressText
+    .replace(/\[ZONE:[^\]]*\]/gi, '')
     .replace(/\[GPS:[0-9.-]+,[0-9.-]+\]/g, '')
     .replace(/\|\|\s*GPS:.*$/i, '')
     .replace(/GPS:\s*[0-9.-]+[,\s]+[0-9.-]+/i, '')
