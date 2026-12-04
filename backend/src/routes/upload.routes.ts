@@ -6,6 +6,7 @@ import fs from "fs";
 import prisma from "../prisma.js";
 import { authenticateAny, requireSuperAdmin, AuthRequest } from "../middleware/auth.js";
 import { optimizeImageToWebp } from "../utils/imageOptimizer.js";
+import { isValidAudioBuffer } from "../utils/security.helpers.js";
 
 const router = Router();
 
@@ -137,12 +138,15 @@ router.post("/", authenticateAny, (req: AuthRequest, res: Response) => {
 });
 
 // تكوين رفع الملفات الصوتية الخاصة بنغمات الإشعارات والتنبيهات
+const ALLOWED_AUDIO_EXTS = new Set([".mp3", ".wav", ".ogg", ".m4a", ".aac", ".webm", ".flac", ".mpeg", ".mp4"]);
+
 const audioStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     cb(null, uploadDir);
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
+    const rawExt = path.extname(file.originalname).toLowerCase();
+    const ext = ALLOWED_AUDIO_EXTS.has(rawExt) ? rawExt : ".mp3";
     const uniqueSuffix = Date.now() + "-" + crypto.randomBytes(12).toString("hex");
     cb(null, `audio-${uniqueSuffix}${ext}`);
   },
@@ -185,6 +189,13 @@ router.post("/audio", requireSuperAdmin, (req: AuthRequest, res: Response) => {
 
     try {
       const fileBuffer = fs.readFileSync(req.file.path);
+
+      if (!isValidAudioBuffer(fileBuffer)) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch {}
+        return res.status(400).json({ error: "محتوى الملف غير صالح كملف صوتي" });
+      }
 
       // حفظ نسخة احتياطية في قاعدة البيانات لضمان البقاء في أي استضافة
       prisma.uploadedFile.upsert({

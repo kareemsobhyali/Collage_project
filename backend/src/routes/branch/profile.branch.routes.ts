@@ -2,9 +2,16 @@ import { Router, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { exec } from "child_process";
 import prisma from "../../prisma.js";
-import { generateToken, authenticateBranch, authenticateBranchManager, AuthRequest } from "../../middleware/auth.js";
+import { generateToken, authenticateBranch, authenticateBranchManager, AuthRequest, revokeTokensForPrincipal } from "../../middleware/auth.js";
 import { notifyBranchStatusChanged } from "../../sockets/socketManager.js";
 import { normalizeStoreDisplayMode } from "../../services/menuHierarchy.helpers.js";
+import { normalizePaymentProofMode } from "../../services/paymentMode.helpers.js";
+import {
+  hashSettingsPassword,
+  verifySettingsPassword,
+  sanitizeBranchForResponse,
+  sanitizeSafeHttpUrl,
+} from "../../utils/security.helpers.js";
 
 const router = Router();
 
@@ -68,10 +75,7 @@ router.post("/login", async (req: Request, res: Response) => {
         branchName: branchUser.branch.name,
         branchLogo: branchUser.branch.logoUrl,
       },
-      branch: {
-        ...branchUser.branch,
-        hasSettingsPassword: Boolean(branchUser.branch.settingsPassword),
-      },
+      branch: sanitizeBranchForResponse(branchUser.branch),
     });
   } catch (error) {
     console.error("Branch login error:", error);
@@ -150,9 +154,10 @@ router.get("/profile", async (req: AuthRequest, res: Response) => {
 // التحقق من كلمة مرور قفل شاشة إعدادات الفرع
 router.post("/verify-settings-password", async (req: AuthRequest, res: Response) => {
   try {
+    const branchId = req.branch!.branchId;
     const { password } = req.body;
     const branch = await prisma.branch.findUnique({
-      where: { id: req.branch!.branchId },
+      where: { id: branchId },
       select: { settingsPassword: true },
     });
 
@@ -160,7 +165,15 @@ router.post("/verify-settings-password", async (req: AuthRequest, res: Response)
       return res.json({ success: true, verified: true });
     }
 
-    if (String(password || '').trim() === branch.settingsPassword.trim()) {
+    const check = await verifySettingsPassword(String(password || ""), branch.settingsPassword);
+    if (check.valid) {
+      if (check.needsUpgrade) {
+        const upgradedHash = await hashSettingsPassword(String(password || ""));
+        await prisma.branch.update({
+          where: { id: branchId },
+          data: { settingsPassword: upgradedHash },
+        }).catch(() => {});
+      }
       return res.json({ success: true, verified: true });
     }
 
@@ -183,16 +196,18 @@ router.put("/settings-password", authenticateBranchManager, async (req: AuthRequ
     });
 
     if (branch?.settingsPassword) {
-      if (!currentPassword || String(currentPassword).trim() !== branch.settingsPassword.trim()) {
+      const check = await verifySettingsPassword(String(currentPassword || ""), branch.settingsPassword);
+      if (!currentPassword || !check.valid) {
         res.status(401).json({ error: "كلمة المرور الحالية غير صحيحة" });
         return;
       }
     }
 
     const trimmedNew = newPassword ? String(newPassword).trim() : null;
+    const hashedNew = trimmedNew ? await hashSettingsPassword(trimmedNew) : null;
     const updated = await prisma.branch.update({
       where: { id: branchId },
-      data: { settingsPassword: trimmedNew },
+      data: { settingsPassword: hashedNew },
     });
 
     res.json({
@@ -270,10 +285,12 @@ router.put("/details", authenticateBranchManager, async (req: AuthRequest, res: 
       deliveryFee, 
       allowDelivery, 
       allowPickup, 
+      pickupEnabled,
       logoUrl, 
       deliveryType,
       freeDeliveryEnabled,
       freeDeliveryMinAmount,
+      freeDeliveryMinOrder,
       freeDeliveryDays,
       freeDeliveryStartTime,
       freeDeliveryEndTime,
@@ -283,6 +300,10 @@ router.put("/details", authenticateBranchManager, async (req: AuthRequest, res: 
       spinWheelEnabled,
       spinWheelCouponDays,
       spinWheelPrizes,
+      recommenderEnabled,
+      receiptHeader,
+      receiptFooter,
+      supportPhone,
       cashbackEnabled,
       cashbackPercentage,
       storeDisplayMode,
@@ -302,6 +323,24 @@ router.put("/details", authenticateBranchManager, async (req: AuthRequest, res: 
       }
     }
 
+    const effectiveAllowPickup =
+      allowPickup !== undefined
+        ? Boolean(allowPickup)
+        : pickupEnabled !== undefined
+        ? Boolean(pickupEnabled)
+        : undefined;
+    const rawFreeDeliveryMin =
+      freeDeliveryMinAmount !== undefined ? freeDeliveryMinAmount : freeDeliveryMinOrder;
+
+    const cleanGoogleMapsUrl =
+      googleMapsUrl !== undefined && googleMapsUrl && String(googleMapsUrl).trim()
+        ? sanitizeSafeHttpUrl(googleMapsUrl)
+        : undefined;
+    if (googleMapsUrl !== undefined && googleMapsUrl && String(googleMapsUrl).trim() && !cleanGoogleMapsUrl) {
+      res.status(400).json({ error: "رابط خرائط جوجل غير صالح، يجب أن يبدأ بـ https:// أو http://" });
+      return;
+    }
+
     const updated = await prisma.branch.update({
       where: { id: branchId },
       data: {
@@ -312,18 +351,22 @@ router.put("/details", authenticateBranchManager, async (req: AuthRequest, res: 
         deliveryFee: parsedDeliveryFee,
         deliveryType: deliveryType !== undefined ? String(deliveryType) : undefined,
         allowDelivery: allowDelivery !== undefined ? Boolean(allowDelivery) : undefined,
-        allowPickup: allowPickup !== undefined ? Boolean(allowPickup) : undefined,
+        allowPickup: effectiveAllowPickup,
         freeDeliveryEnabled: freeDeliveryEnabled !== undefined ? Boolean(freeDeliveryEnabled) : undefined,
-        freeDeliveryMinAmount: freeDeliveryMinAmount !== undefined ? (parseFloat(freeDeliveryMinAmount) || 0) : undefined,
+        freeDeliveryMinAmount: rawFreeDeliveryMin !== undefined ? (parseFloat(rawFreeDeliveryMin) || 0) : undefined,
         freeDeliveryDays: freeDeliveryDays !== undefined ? String(freeDeliveryDays) : undefined,
         freeDeliveryStartTime: freeDeliveryStartTime !== undefined ? (freeDeliveryStartTime ? String(freeDeliveryStartTime).trim() : null) : undefined,
         freeDeliveryEndTime: freeDeliveryEndTime !== undefined ? (freeDeliveryEndTime ? String(freeDeliveryEndTime).trim() : null) : undefined,
         freeDeliveryIncludesDeals: freeDeliveryIncludesDeals !== undefined ? Boolean(freeDeliveryIncludesDeals) : undefined,
-        googleMapsUrl: googleMapsUrl !== undefined ? (googleMapsUrl ? String(googleMapsUrl).trim() : null) : undefined,
+        googleMapsUrl: googleMapsUrl !== undefined ? (cleanGoogleMapsUrl ?? null) : undefined,
         deliveryZoneMode: deliveryZoneMode !== undefined ? String(deliveryZoneMode) : undefined,
         spinWheelEnabled: spinWheelEnabled !== undefined ? Boolean(spinWheelEnabled) : undefined,
         spinWheelCouponDays: spinWheelCouponDays !== undefined ? (parseInt(spinWheelCouponDays, 10) || 7) : undefined,
         spinWheelPrizes: spinWheelPrizes !== undefined ? (typeof spinWheelPrizes === 'string' ? spinWheelPrizes : JSON.stringify(spinWheelPrizes)) : undefined,
+        recommenderEnabled: recommenderEnabled !== undefined ? Boolean(recommenderEnabled) : undefined,
+        receiptHeader: receiptHeader !== undefined ? (receiptHeader ? String(receiptHeader).trim() : null) : undefined,
+        receiptFooter: receiptFooter !== undefined ? (receiptFooter ? String(receiptFooter).trim() : null) : undefined,
+        supportPhone: supportPhone !== undefined ? (supportPhone ? String(supportPhone).trim() : null) : undefined,
         cashbackEnabled: cashbackEnabled !== undefined ? Boolean(cashbackEnabled) : undefined,
         cashbackPercentage: cashbackPercentage !== undefined ? Math.max(0, Math.min(100, parseFloat(cashbackPercentage) || 0)) : undefined,
         storeDisplayMode: storeDisplayMode !== undefined ? normalizeStoreDisplayMode(storeDisplayMode) : undefined,
@@ -374,6 +417,8 @@ router.post("/change-password", async (req: AuthRequest, res: Response) => {
       where: { id: branchUserId },
       data: { password: newHashed }
     });
+
+    await revokeTokensForPrincipal(`branch_user_${branchUserId}`);
 
     res.json({ success: true, message: "تم تغيير كلمة المرور بنجاح" });
   } catch (err: any) {
@@ -485,48 +530,101 @@ router.delete("/delivery-zones/:id", async (req: AuthRequest, res: Response) => 
 router.put("/payment-methods", async (req: AuthRequest, res: Response) => {
   try {
     const branchId = req.branch!.branchId;
+    const isManager = req.branch!.role !== "STAFF";
     const {
+      cashEnabled,
       vodafoneCashEnabled,
+      vodafoneCashNumber,
       instapayEnabled,
+      instapayHandle,
+      instapayUsername,
       cardEnabled,
       requirePaymentProof,
+      paymentProofMode,
     } = req.body;
 
     const existingConfig = await prisma.branchPaymentConfig.findUnique({
       where: { branchId },
     });
 
-    const allowVodafone = Boolean(existingConfig?.adminVodafoneAllowed !== false && existingConfig?.vodafoneCashNumber && existingConfig.vodafoneCashNumber.trim());
-    const allowInstapay = Boolean(existingConfig?.adminInstapayAllowed !== false && existingConfig?.instapayHandle && existingConfig.instapayHandle.trim());
+    const submittedVodafoneNum =
+      isManager && vodafoneCashNumber !== undefined
+        ? String(vodafoneCashNumber || "").trim() || null
+        : undefined;
+    const submittedInstapayRaw =
+      instapayHandle !== undefined ? instapayHandle : instapayUsername;
+    const submittedInstapay =
+      isManager && submittedInstapayRaw !== undefined
+        ? String(submittedInstapayRaw || "").trim() || null
+        : undefined;
+
+    const effectiveVodafoneNum =
+      submittedVodafoneNum !== undefined ? submittedVodafoneNum : existingConfig?.vodafoneCashNumber;
+    const effectiveInstapayHandle =
+      submittedInstapay !== undefined ? submittedInstapay : existingConfig?.instapayHandle;
+
+    const allowVodafone = Boolean(
+      existingConfig?.adminVodafoneAllowed !== false &&
+        effectiveVodafoneNum &&
+        effectiveVodafoneNum.trim()
+    );
+    const allowInstapay = Boolean(
+      existingConfig?.adminInstapayAllowed !== false &&
+        effectiveInstapayHandle &&
+        effectiveInstapayHandle.trim()
+    );
 
     if (vodafoneCashEnabled && !allowVodafone) {
-      res.status(400).json({ error: "لا يمكن تفعيل فودافون كاش: تم إيقاف هذه الخدمة من لوحة التحكم الرئيسية أو لم يتم اعتماد رقم المحفظة بعد" });
+      res.status(400).json({
+        error:
+          existingConfig?.adminVodafoneAllowed === false
+            ? "لا يمكن تفعيل فودافون كاش: تم إيقاف هذه الخدمة من لوحة التحكم الرئيسية"
+            : "يرجى إدخال رقم محفظة فودافون كاش أولاً قبل تفعيلها",
+      });
       return;
     }
 
     if (instapayEnabled && !allowInstapay) {
-      res.status(400).json({ error: "لا يمكن تفعيل إنستاباي: تم إيقاف هذه الخدمة من لوحة التحكم الرئيسية أو لم يتم اعتماد معرف إنستاباي بعد" });
+      res.status(400).json({
+        error:
+          existingConfig?.adminInstapayAllowed === false
+            ? "لا يمكن تفعيل إنستاباي: تم إيقاف هذه الخدمة من لوحة التحكم الرئيسية"
+            : "يرجى إدخال معرف إنستاباي أولاً قبل تفعيله",
+      });
       return;
     }
+
+    const hasModeUpdate = paymentProofMode !== undefined || requirePaymentProof !== undefined;
+    const resolvedProofMode = hasModeUpdate
+      ? normalizePaymentProofMode(paymentProofMode, requirePaymentProof)
+      : undefined;
+    const resolvedRequireProof =
+      resolvedProofMode !== undefined ? resolvedProofMode === "BEFORE_ORDER" : undefined;
 
     const updatedConfig = await prisma.branchPaymentConfig.upsert({
       where: { branchId },
       update: {
-        cashEnabled: true,
-        vodafoneCashEnabled: vodafoneCashEnabled !== undefined ? (allowVodafone && Boolean(vodafoneCashEnabled)) : undefined,
-        instapayEnabled: instapayEnabled !== undefined ? (allowInstapay && Boolean(instapayEnabled)) : undefined,
+        cashEnabled: cashEnabled !== undefined ? Boolean(cashEnabled) : undefined,
+        vodafoneCashEnabled:
+          vodafoneCashEnabled !== undefined ? (allowVodafone && Boolean(vodafoneCashEnabled)) : undefined,
+        vodafoneCashNumber: submittedVodafoneNum !== undefined ? submittedVodafoneNum : undefined,
+        instapayEnabled:
+          instapayEnabled !== undefined ? (allowInstapay && Boolean(instapayEnabled)) : undefined,
+        instapayHandle: submittedInstapay !== undefined ? submittedInstapay : undefined,
         cardEnabled: cardEnabled !== undefined ? Boolean(cardEnabled) : undefined,
-        requirePaymentProof: requirePaymentProof !== undefined ? Boolean(requirePaymentProof) : undefined,
+        requirePaymentProof: resolvedRequireProof,
+        paymentProofMode: resolvedProofMode,
       },
       create: {
         branchId,
-        cashEnabled: true,
-        vodafoneCashEnabled: false,
-        vodafoneCashNumber: null,
-        instapayEnabled: false,
-        instapayHandle: null,
-        cardEnabled: false,
-        requirePaymentProof: true,
+        cashEnabled: cashEnabled !== undefined ? Boolean(cashEnabled) : true,
+        vodafoneCashEnabled: allowVodafone && Boolean(vodafoneCashEnabled),
+        vodafoneCashNumber: effectiveVodafoneNum || null,
+        instapayEnabled: allowInstapay && Boolean(instapayEnabled),
+        instapayHandle: effectiveInstapayHandle || null,
+        cardEnabled: Boolean(cardEnabled),
+        requirePaymentProof: resolvedRequireProof ?? true,
+        paymentProofMode: resolvedProofMode ?? "BEFORE_ORDER",
       },
     });
 
@@ -537,7 +635,11 @@ router.put("/payment-methods", async (req: AuthRequest, res: Response) => {
 
     notifyBranchStatusChanged(branchId, { paymentConfig: updatedConfig });
 
-    res.json({ success: true, paymentConfig: updatedConfig, branch });
+    res.json({
+      success: true,
+      paymentConfig: updatedConfig,
+      branch: branch ? sanitizeBranchForResponse(branch) : null,
+    });
   } catch (error) {
     console.error("Update branch payment methods error:", error);
     res.status(500).json({ error: "فشل تحديث طرق الدفع الخاصة بالفرع" });

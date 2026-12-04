@@ -1,6 +1,7 @@
 import express from "express";
 import http from "http";
 import cors from "cors";
+import crypto from "crypto";
 import path from "path";
 import fs from "fs";
 import dotenv from "dotenv";
@@ -93,6 +94,7 @@ const AUTH_PROTECTED_PATHS = [
   "/api/auth/verify-phone-link",
   "/api/auth/resend-verification-otp",
   "/api/auth/resend-verification",
+  "/api/branch/verify-settings-password",
   "/api/admin/login",
   "/api/branch/login",
   "/api/driver/login",
@@ -100,6 +102,9 @@ const AUTH_PROTECTED_PATHS = [
 for (const p of AUTH_PROTECTED_PATHS) {
   app.use(p, authIpLimiter, authLimiter);
 }
+
+// حماية نقاط اتصال أجهزة بوابة الرسائل SMS Gateway
+app.use("/api/sms-gateway/device", authIpLimiter);
 
 // حماية صارمة لأكواد تأكيد التسليم والإرجاع (4 أرقام) لكل طلب
 app.use(/^\/api\/driver\/orders\/[^/]+\/(deliver|return-to-branch)\/?$/, pinLimiter);
@@ -130,6 +135,11 @@ function resolvePath(...cands: string[]): string {
 // خدمة الصور المرفوعة للمنيو والفروع مع استرجاع تلقائي من قاعدة البيانات عند إعادة تشغيل السيرفر
 const uploadsPath = resolvePath("uploads", "backend/uploads", "../uploads");
 
+function applyUploadSecurityHeaders(res: express.Response) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+}
+
 app.get("/uploads/:filename", async (req, res, next) => {
   const rawFilename = req.params.filename;
   const filename = path.basename(rawFilename);
@@ -140,6 +150,7 @@ app.get("/uploads/:filename", async (req, res, next) => {
 
   // 1. إذا كانت الصورة موجودة على القرص الصلب، نرسلها مباشرة بسرعة فائقة
   if (fs.existsSync(localFilePath)) {
+    applyUploadSecurityHeaders(res);
     return res.sendFile(localFilePath);
   }
 
@@ -157,6 +168,7 @@ app.get("/uploads/:filename", async (req, res, next) => {
         fs.writeFileSync(localFilePath, Buffer.from(dbFile.data));
       } catch (_cacheErr) {}
 
+      applyUploadSecurityHeaders(res);
       res.setHeader("Content-Type", dbFile.mimeType || "image/jpeg");
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       return res.send(Buffer.from(dbFile.data));
@@ -171,6 +183,7 @@ app.get("/uploads/:filename", async (req, res, next) => {
     "../customer-app/public/logo.png"
   );
   if (fs.existsSync(defaultLogoPath)) {
+    applyUploadSecurityHeaders(res);
     res.setHeader("Content-Type", "image/png");
     res.setHeader("Cache-Control", "public, max-age=86400");
     return res.sendFile(defaultLogoPath);
@@ -179,7 +192,14 @@ app.get("/uploads/:filename", async (req, res, next) => {
   return res.status(404).json({ error: "Image not found" });
 });
 
-app.use("/uploads", express.static(uploadsPath));
+app.use(
+  "/uploads",
+  express.static(uploadsPath, {
+    setHeaders: (res) => {
+      applyUploadSecurityHeaders(res);
+    },
+  })
+);
 
 // خدمة أيقونات المطاعم بصيغة PNG نقية ومربعة لتوليد WebAPK وتثبيت PWA بدون أي تشويه وبشعار المطعم الحقيقي
 app.get(["/api/branch-icon/:slug.png", "/api/branch-icon/:slug", "/branch-icon.png"], async (req, res) => {
@@ -810,6 +830,11 @@ async function autoSyncDatabaseSchema() {
       `CREATE INDEX IF NOT EXISTS "MenuCategory_parentId_idx" ON "MenuCategory"("parentId");`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "storeDisplayMode" TEXT NOT NULL DEFAULT 'RESTAURANT';`,
       `ALTER TABLE "MenuItem" ADD COLUMN IF NOT EXISTS "isDeal" BOOLEAN DEFAULT false;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "recommenderEnabled" BOOLEAN NOT NULL DEFAULT true;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "supportPhone" TEXT;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "receiptHeader" TEXT;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "receiptFooter" TEXT;`,
+      `ALTER TABLE "BranchPaymentConfig" ADD COLUMN IF NOT EXISTS "paymentProofMode" TEXT NOT NULL DEFAULT 'BEFORE_ORDER';`,
       `CREATE UNIQUE INDEX IF NOT EXISTS "BranchBlockedCustomer_branchId_userId_key" ON "BranchBlockedCustomer"("branchId", "userId");`,
       `CREATE INDEX IF NOT EXISTS "BranchBlockedCustomer_branchId_idx" ON "BranchBlockedCustomer"("branchId");`,
       `CREATE INDEX IF NOT EXISTS "BranchBlockedCustomer_userId_idx" ON "BranchBlockedCustomer"("userId");`,
@@ -870,7 +895,9 @@ async function autoSyncDatabaseSchema() {
           const existingUser = await prisma.branchUser.findUnique({ where: { username: managerUsername } });
           if (!existingUser) {
             const staffUser = branch.users.find(u => u.role === "STAFF") || branch.users[0];
-            const defaultPassHash = staffUser ? staffUser.password : await bcrypt.hash("123456", 10);
+            const defaultPassHash = staffUser
+              ? staffUser.password
+              : await bcrypt.hash(crypto.randomBytes(18).toString("base64url"), 10);
             await prisma.branchUser.create({
               data: {
                 username: managerUsername,

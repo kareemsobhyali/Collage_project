@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "prisma generate && tsc",
-    "test": "tsx --test src/__tests__/features.unit.test.ts",
+    "test": "tsx --test src/__tests__/features.unit.test.ts src/__tests__/security.unit.test.ts",
     "start": "node --max-old-space-size=384 dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",

@@ -256,7 +256,7 @@ export const BranchReviewsAndCartFloating: React.FC<any> = ({
       )}
 
       {/* نافذة الترشيح الذكي (مش عارف تختار إيه؟) */}
-      {showRecommenderModal && (
+      {branch?.recommenderEnabled !== false && showRecommenderModal && (
         <SmartRecommenderModal
           branch={branch}
           categories={categories}

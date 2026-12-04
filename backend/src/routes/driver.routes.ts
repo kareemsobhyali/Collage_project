@@ -4,6 +4,7 @@ import prisma from "../prisma.js";
 import { generateToken, authenticateDriver, AuthRequest } from "../middleware/auth.js";
 import { authLimiter } from "../middleware/rateLimiter.js";
 import { notifyOrderStatusChanged, notifyDriverRejectedOrder, notifyDriverReturnedOrder } from "../sockets/socketManager.js";
+import { stripSensitiveOrderFields } from "../utils/security.helpers.js";
 import { awardLoyaltyPointsIfCompleted, activateWheelPrizeIfCompleted } from "../services/settings.service.js";
 import { getDriverBranchConfig, markOrderAcceptedByDriver, isOrderAcceptedByDriver, clearOrderAcceptedByDriver } from "../services/driver.service.js";
 import { handleDriverRejectionWithFallback } from "../services/dispatch.service.js";
@@ -45,7 +46,8 @@ function clearPinAttempts(orderKey: string) {
 
 function sanitizeOrderForDriver(order: any): any {
   if (!order || typeof order !== "object") return order;
-  const { pickupPin, ...safeOrder } = order;
+  const cleaned = stripSensitiveOrderFields(order);
+  const { pickupPin, ...safeOrder } = cleaned as any;
   return safeOrder;
 }
 
@@ -214,7 +216,7 @@ router.put("/orders/:id/accept", async (req: AuthRequest, res: Response) => {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
       include: {
-        branch: true,
+        branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
         items: true,
         driver: { select: { id: true, name: true, phone: true } },
       },
@@ -309,7 +311,7 @@ router.post("/orders/:id/return-to-branch", authLimiter, async (req: AuthRequest
 
     const order = await prisma.order.findUnique({
       where: { id: orderId },
-      include: { branch: true },
+      include: { branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } } },
     });
 
     if (!order || order.driverId !== driverId) {
@@ -371,7 +373,7 @@ router.post("/orders/:id/return-to-branch", authLimiter, async (req: AuthRequest
         notes: `${order.notes ? order.notes + " | " : ""}تم إرجاع الطلب للفرع من الكابتن (${driverName})${reason ? ` - سبب الإرجاع: ${reason}` : ""}`,
       },
       include: {
-        branch: true,
+        branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
         items: true,
         user: { select: { id: true, name: true, phone: true } },
       },
@@ -426,7 +428,7 @@ router.put("/orders/:id/pickup", async (req: AuthRequest, res: Response) => {
         readyAt: order.readyAt || new Date(),
       },
       include: {
-        branch: true,
+        branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
         items: true,
         driver: { select: { id: true, name: true, phone: true } },
         user: {
@@ -520,7 +522,7 @@ router.put("/orders/:id/deliver", authLimiter, async (req: AuthRequest, res: Res
         completedAt: new Date(),
       },
       include: {
-        branch: true,
+        branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
         items: true,
         driver: { select: { id: true, name: true, phone: true } },
         user: {

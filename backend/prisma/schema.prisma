@@ -67,6 +67,10 @@ model Branch {
   spinWheelEnabled           Boolean               @default(true)  // تشغيل أو إيقاف عجلة الحظ
   spinWheelCouponDays        Int                   @default(7)     // مدة صلاحية كوبونات عجلة الحظ بالأيام
   spinWheelPrizes            String?               // تخصيص جوائز ونسب عجلة الحظ (JSON)
+  recommenderEnabled         Boolean               @default(true)  // تفعيل أو إيقاف خاصية "مش عارف تختار؟"
+  receiptHeader              String?               // نص مخصص أعلى بون الطباعة
+  receiptFooter              String?               // نص مخصص أسفل بون الطباعة
+  supportPhone               String?               // رقم واتساب البلاغات والشكاوى الخاص بالفرع
   cashbackEnabled            Boolean               @default(false) // تشغيل أو إيقاف الكاش باك الخاص بالفرع
   cashbackPercentage         Float                 @default(5.0)   // نسبة الكاش باك المئوية للفرع (مثال: 5% أو 10%)
   requireCustomerVerification Boolean?             // null = اتباع إعداد المنصة العام | true = تفعيل التحقق للمتجر | false = إيقاف التحقق للمتجر
@@ -116,6 +120,7 @@ model BranchPaymentConfig {
   instapayHandle      String?
   cardEnabled         Boolean  @default(false)
   requirePaymentProof Boolean  @default(true)
+  paymentProofMode    String   @default("BEFORE_ORDER") // "BEFORE_ORDER" | "AFTER_ORDER" | "WITH_DRIVER"
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 }

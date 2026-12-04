@@ -120,7 +120,11 @@ export const BranchRestaurantTab: React.FC<any> = ({
 
                 {/* العنوان ورابط خرائط جوجل */}
                 {(() => {
-                  const mapUrl = branch.googleMapsUrl || (branch.latitude && branch.longitude ? `https://www.google.com/maps/search/?api=1&query=${branch.latitude},${branch.longitude}` : null);
+                  const safeCustomMapUrl =
+                    typeof branch.googleMapsUrl === 'string' && /^https?:\/\//i.test(branch.googleMapsUrl.trim())
+                      ? branch.googleMapsUrl.trim()
+                      : null;
+                  const mapUrl = safeCustomMapUrl || (branch.latitude && branch.longitude ? `https://www.google.com/maps/search/?api=1&query=${branch.latitude},${branch.longitude}` : null);
                   const addressText = getDisplayAddress(branch.address, 'موقع المطعم');
                   if (mapUrl) {
                     return (
@@ -256,15 +260,17 @@ export const BranchRestaurantTab: React.FC<any> = ({
                 ref={categoryPillsRef}
                 className="flex items-center gap-1.5 overflow-x-auto pt-3 border-t border-slate-100 no-scrollbar select-none"
               >
-                <button
-                  type="button"
-                  id="pill-RECOMMENDER"
-                  onClick={() => setShowRecommenderModal(true)}
-                  className="px-3.5 py-2 rounded-2xl text-xs font-black whitespace-nowrap transition-all shrink-0 flex items-center gap-1.5 cursor-pointer bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white shadow-md shadow-orange-500/25 active:scale-95"
-                >
-                  <span className="text-sm">🎲</span>
-                  <span>مش عارف تختار؟</span>
-                </button>
+                {branch?.recommenderEnabled !== false && (
+                  <button
+                    type="button"
+                    id="pill-RECOMMENDER"
+                    onClick={() => setShowRecommenderModal(true)}
+                    className="px-3.5 py-2 rounded-2xl text-xs font-black whitespace-nowrap transition-all shrink-0 flex items-center gap-1.5 cursor-pointer bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white shadow-md shadow-orange-500/25 active:scale-95"
+                  >
+                    <span className="text-sm">🎲</span>
+                    <span>مش عارف تختار؟</span>
+                  </button>
+                )}
 
                 <button
                   id="pill-ALL"

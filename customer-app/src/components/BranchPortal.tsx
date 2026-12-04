@@ -240,6 +240,8 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editAddress, setEditAddress] = useState('');
+  const [editSupportPhone, setEditSupportPhone] = useState('');
+  const [editRecommenderEnabled, setEditRecommenderEnabled] = useState(true);
   const [editCuisine, setEditCuisine] = useState('');
   const [editStoreDisplayMode, setEditStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
   const [editDeliveryFee, setEditDeliveryFee] = useState('10');
@@ -247,8 +249,9 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [editPickupEnabled, setEditPickupEnabled] = useState(true);
   const [editFreeDeliveryEnabled, setEditFreeDeliveryEnabled] = useState(false);
   const [editFreeDeliveryMinOrder, setEditFreeDeliveryMinOrder] = useState('200');
-  const [editOpeningTime, setEditOpeningTime] = useState('10:00');
-  const [editClosingTime, setEditClosingTime] = useState('02:00');
+  const [editOpeningTime, setEditOpeningTime] = useState('08:00');
+  const [editClosingTime, setEditClosingTime] = useState('22:00');
+  const [editWorkingDays, setEditWorkingDays] = useState('SUN,MON,TUE,WED,THU,FRI,SAT');
   const [editReceiptHeader, setEditReceiptHeader] = useState('');
   const [editReceiptFooter, setEditReceiptFooter] = useState('');
   const [editCashEnabled, setEditCashEnabled] = useState(true);
@@ -256,7 +259,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [editVodafoneCashNumber, setEditVodafoneCashNumber] = useState('');
   const [editInstapayEnabled, setEditInstapayEnabled] = useState(false);
   const [editInstapayUsername, setEditInstapayUsername] = useState('');
-  const [editRequirePaymentProof, setEditRequirePaymentProof] = useState(true);
+  const [editPaymentProofMode, setEditPaymentProofMode] = useState<'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER'>('BEFORE_ORDER');
 
   // Play audio chime for incoming new orders
   const playSoundAlert = useCallback(() => {
@@ -295,22 +298,25 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         api.getBranchDrivers().catch(() => []),
       ]);
 
-      if (profData?.branch) {
-        const b = profData.branch;
+      const b = profData?.branch || (profData?.id ? profData : null);
+      if (b) {
         setBranch(b);
         localStorage.setItem('branch_info', JSON.stringify(b));
         setEditName(b.name || '');
         setEditPhone(b.phone || '');
         setEditAddress(b.address || '');
+        setEditSupportPhone(b.supportPhone || '');
+        setEditRecommenderEnabled(b.recommenderEnabled !== false);
         setEditCuisine(b.cuisine || '');
         setEditStoreDisplayMode(b.storeDisplayMode === 'MARKET' ? 'MARKET' : 'RESTAURANT');
         setEditDeliveryFee(String(b.deliveryFee ?? 10));
         setEditMinOrder(String(b.minOrderPrice ?? 0));
-        setEditPickupEnabled(b.pickupEnabled !== false);
+        setEditPickupEnabled(b.allowPickup !== false && b.pickupEnabled !== false);
         setEditFreeDeliveryEnabled(Boolean(b.freeDeliveryEnabled));
-        setEditFreeDeliveryMinOrder(String(b.freeDeliveryMinOrder ?? 200));
-        setEditOpeningTime(b.openingTime || '10:00');
-        setEditClosingTime(b.closingTime || '02:00');
+        setEditFreeDeliveryMinOrder(String(b.freeDeliveryMinAmount ?? b.freeDeliveryMinOrder ?? 200));
+        setEditOpeningTime(b.openingTime || '08:00');
+        setEditClosingTime(b.closingTime || '22:00');
+        setEditWorkingDays(b.workingDays || 'SUN,MON,TUE,WED,THU,FRI,SAT');
         setEditReceiptHeader(b.receiptHeader || b.name || '');
         setEditReceiptFooter(
           b.receiptFooter || 'شكراً لطلبكم من مطعمنا • نتشرف دائماً بخدمتكم'
@@ -321,8 +327,15 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
           setEditVodafoneCashEnabled(Boolean(b.paymentConfig.vodafoneCashEnabled));
           setEditVodafoneCashNumber(b.paymentConfig.vodafoneCashNumber || '');
           setEditInstapayEnabled(Boolean(b.paymentConfig.instapayEnabled));
-          setEditInstapayUsername(b.paymentConfig.instapayUsername || '');
-          setEditRequirePaymentProof(b.paymentConfig.requirePaymentProof !== false);
+          setEditInstapayUsername(b.paymentConfig.instapayHandle || b.paymentConfig.instapayUsername || '');
+          const cfgMode = b.paymentConfig.paymentProofMode;
+          setEditPaymentProofMode(
+            cfgMode === 'AFTER_ORDER' || cfgMode === 'WITH_DRIVER' || cfgMode === 'BEFORE_ORDER'
+              ? cfgMode
+              : b.paymentConfig.requirePaymentProof === false
+              ? 'WITH_DRIVER'
+              : 'BEFORE_ORDER'
+          );
         }
 
         // إعدادات عجلة الحظ
@@ -1094,12 +1107,16 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
           name: editName.trim(),
           phone: editPhone.trim(),
           address: editAddress.trim(),
+          supportPhone: editSupportPhone.trim(),
+          recommenderEnabled: editRecommenderEnabled,
           cuisine: editCuisine.trim(),
           storeDisplayMode: editStoreDisplayMode,
           deliveryFee: parseFloat(editDeliveryFee) || 0,
           minOrderPrice: parseFloat(editMinOrder) || 0,
+          allowPickup: editPickupEnabled,
           pickupEnabled: editPickupEnabled,
           freeDeliveryEnabled: editFreeDeliveryEnabled,
+          freeDeliveryMinAmount: parseFloat(editFreeDeliveryMinOrder) || 0,
           freeDeliveryMinOrder: parseFloat(editFreeDeliveryMinOrder) || 0,
           receiptHeader: editReceiptHeader.trim(),
           receiptFooter: editReceiptFooter.trim(),
@@ -1109,14 +1126,17 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         api.updateBranchWorkingHours({
           openingTime: editOpeningTime,
           closingTime: editClosingTime,
+          workingDays: editWorkingDays,
         }),
         api.updateBranchPaymentMethods({
           cashEnabled: editCashEnabled,
           vodafoneCashEnabled: editVodafoneCashEnabled,
           vodafoneCashNumber: editVodafoneCashNumber.trim(),
           instapayEnabled: editInstapayEnabled,
+          instapayHandle: editInstapayUsername.trim(),
           instapayUsername: editInstapayUsername.trim(),
-          requirePaymentProof: editRequirePaymentProof,
+          paymentProofMode: editPaymentProofMode,
+          requirePaymentProof: editPaymentProofMode === 'BEFORE_ORDER',
         }),
       ]);
 
@@ -1557,6 +1577,10 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             setEditPhone={setEditPhone}
             editAddress={editAddress}
             setEditAddress={setEditAddress}
+            editSupportPhone={editSupportPhone}
+            setEditSupportPhone={setEditSupportPhone}
+            editRecommenderEnabled={editRecommenderEnabled}
+            setEditRecommenderEnabled={setEditRecommenderEnabled}
             editCuisine={editCuisine}
             setEditCuisine={setEditCuisine}
             editStoreDisplayMode={editStoreDisplayMode}
@@ -1565,6 +1589,8 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             setEditOpeningTime={setEditOpeningTime}
             editClosingTime={editClosingTime}
             setEditClosingTime={setEditClosingTime}
+            editWorkingDays={editWorkingDays}
+            setEditWorkingDays={setEditWorkingDays}
             editCashEnabled={editCashEnabled}
             setEditCashEnabled={setEditCashEnabled}
             editVodafoneCashEnabled={editVodafoneCashEnabled}
@@ -1575,8 +1601,8 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             setEditInstapayEnabled={setEditInstapayEnabled}
             editInstapayUsername={editInstapayUsername}
             setEditInstapayUsername={setEditInstapayUsername}
-            editRequirePaymentProof={editRequirePaymentProof}
-            setEditRequirePaymentProof={setEditRequirePaymentProof}
+            editPaymentProofMode={editPaymentProofMode}
+            setEditPaymentProofMode={setEditPaymentProofMode}
             editReceiptHeader={editReceiptHeader}
             setEditReceiptHeader={setEditReceiptHeader}
             editReceiptFooter={editReceiptFooter}

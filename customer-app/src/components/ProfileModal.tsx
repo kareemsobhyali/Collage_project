@@ -43,9 +43,12 @@ import {
 import { 
   getNearestLocationName, 
   formatAddressWithCoordinates, 
+  formatAddressWithZone,
+  extractZoneFromAddress,
   cleanAddressText,
   getDisplayAddress,
-  extractCoordinatesFromAddress
+  extractCoordinatesFromAddress,
+  type SavedAddressZone,
 } from '../services/campusLocations';
 
 const SUPPORT_CATEGORIES = [
@@ -114,6 +117,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [loadingAddresses, setLoadingAddresses] = useState(true);
 
   const [showAddAddress, setShowAddAddress] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [editingAddressZone, setEditingAddressZone] = useState<SavedAddressZone | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newDetails, setNewDetails] = useState('');
   const [isDefault, setIsDefault] = useState(false);
@@ -138,6 +143,32 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     whatsappUrl: 'https://wa.me/201016629986',
   });
 
+  const formatWhatsAppFromPhone = (rawPhone?: string | null) => {
+    const trimmed = String(rawPhone || '').trim();
+    if (!trimmed) return null;
+    let clean = trimmed.replace(/\D/g, '');
+    if (clean.startsWith('0')) clean = '2' + clean;
+    else if (!clean.startsWith('2') && clean.length === 10) clean = '20' + clean;
+    if (!clean) return null;
+    return {
+      whatsappPhone: trimmed,
+      whatsappUrl: `https://wa.me/${clean}`,
+    };
+  };
+
+  const branchSupportContact = branch ? formatWhatsAppFromPhone(branch.supportPhone || branch.phone) : null;
+  const effectiveSupportContact = branchSupportContact
+    ? {
+        ...branchSupportContact,
+        branchName: branch?.name || '',
+        isBranchSpecific: true,
+      }
+    : {
+        ...supportWhatsappData,
+        branchName: branch?.name || '',
+        isBranchSpecific: Boolean(branch?.name),
+      };
+
   // Customer Tickets History State
   const [myTickets, setMyTickets] = useState<any[]>([]);
   const [loadingMyTickets, setLoadingMyTickets] = useState<boolean>(false);
@@ -145,7 +176,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const fetchMyTickets = async () => {
     try {
       setLoadingMyTickets(true);
-      const data = await api.getMySupportTickets();
+      const data = await api.getMySupportTickets(branch?.id);
       setMyTickets(data || []);
     } catch (err) {
       console.error('Failed to load my support tickets:', err);
@@ -156,7 +187,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   useEffect(() => {
     fetchMyTickets();
-  }, []);
+  }, [branch?.id]);
 
   // الاستماع اللحظي لتحديثات وتذاكر الدعم الفني
   useEffect(() => {
@@ -204,7 +235,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       api.getMyOrders()
         .then((orders) => {
           if (Array.isArray(orders)) {
-            setCustomerOrders(orders);
+            const scoped = branch?.id ? orders.filter((o: any) => o.branchId === branch.id) : orders;
+            setCustomerOrders(scoped);
           }
         })
         .catch((err) => {
@@ -269,6 +301,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         subject: supportSubject.trim(),
         message: supportMessage.trim(),
         orderNumber: supportOrderNumber.trim() || undefined,
+        branchId: branch?.id || undefined,
       });
       setSupportSuccessMsg(res.message || 'تم إرسال بلاغك لإدارة المنظومة بنجاح!');
       if (res.ticket) {
@@ -476,10 +509,36 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   };
 
   useEffect(() => {
-    if (showAddAddress && !capturedGps) {
+    if (showAddAddress && !capturedGps && !editingAddressId) {
       handleDetectGpsLocation({ silent: true });
     }
-  }, [showAddAddress]);
+  }, [showAddAddress, editingAddressId]);
+
+  const handleStartEditAddress = (addr: any) => {
+    if (!addr) return;
+    setError(null);
+    setEditingAddressId(addr.id);
+    setEditingAddressZone(extractZoneFromAddress(addr.details));
+    const existingCoords = extractCoordinatesFromAddress(addr.details);
+    setCapturedGps(existingCoords || null);
+    setNewTitle(addr.title || '');
+    setNewDetails(cleanAddressText(addr.details));
+    setIsDefault(Boolean(addr.isDefault));
+    setGpsSuccessMsg(
+      existingCoords ? '✓ هذا العنوان مربوط بموقع GPS محفوظ (يمكنك تحديثه إن رغبت)' : null
+    );
+    setShowAddAddress(true);
+  };
+
+  const handleCancelEditAddress = () => {
+    setShowAddAddress(false);
+    setEditingAddressId(null);
+    setEditingAddressZone(null);
+    setNewTitle('');
+    setNewDetails('');
+    setIsDefault(false);
+    setGpsSuccessMsg(null);
+  };
 
   const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -505,13 +564,36 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         coords.lng
       );
 
-      const created = await api.addAddress(newTitle.trim(), finalDetailsWithGps, isDefault);
-      setAddresses(prev => [created, ...prev]);
-      setNewTitle('');
-      setNewDetails('');
-      setIsDefault(false);
-      setShowAddAddress(false);
-      setGpsSuccessMsg(null);
+      const finalDetailsToSave = editingAddressZone
+        ? formatAddressWithZone(
+            finalDetailsWithGps,
+            editingAddressZone.zoneName,
+            editingAddressZone.isCustom
+          )
+        : finalDetailsWithGps;
+
+      if (editingAddressId) {
+        const updated = await api.updateAddress(
+          editingAddressId,
+          newTitle.trim(),
+          finalDetailsToSave,
+          isDefault
+        );
+        setAddresses((prev) =>
+          prev.map((a) => {
+            if (a.id === editingAddressId) return updated;
+            return isDefault ? { ...a, isDefault: false } : a;
+          })
+        );
+      } else {
+        const created = await api.addAddress(newTitle.trim(), finalDetailsToSave, isDefault);
+        setAddresses((prev) => [
+          created,
+          ...(isDefault ? prev.map((a) => ({ ...a, isDefault: false })) : prev),
+        ]);
+      }
+
+      handleCancelEditAddress();
     } catch (err: any) {
       setError(err.message || 'فشل حفظ العنوان');
     } finally {
@@ -579,6 +661,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
           <ProfileWalletAndAddressesSection
             user={user}
+            branch={branch}
             onClose={onClose}
             isPointsActive={isPointsActive}
             name={name}
@@ -596,6 +679,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             loadingAddresses={loadingAddresses}
             showAddAddress={showAddAddress}
             setShowAddAddress={setShowAddAddress}
+            editingAddressId={editingAddressId}
+            handleStartEditAddress={handleStartEditAddress}
+            handleCancelEditAddress={handleCancelEditAddress}
             newTitle={newTitle}
             setNewTitle={setNewTitle}
             newDetails={newDetails}
@@ -611,7 +697,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             setSupportModalTab={setSupportModalTab}
             setSupportSuccessMsg={setSupportSuccessMsg}
             setSupportErrorMsg={setSupportErrorMsg}
-            supportWhatsappData={supportWhatsappData}
+            supportWhatsappData={effectiveSupportContact}
             myTickets={myTickets}
             setShowDeleteConfirm={setShowDeleteConfirm}
             handleConvertPoints={handleConvertPoints}
@@ -625,6 +711,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
         <ProfileSupportAndDeleteModals
           name={name}
+          branch={branch}
           showSupportModal={showSupportModal}
           setShowSupportModal={setShowSupportModal}
           supportModalTab={supportModalTab}
@@ -640,7 +727,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           sendingSupport={sendingSupport}
           supportSuccessMsg={supportSuccessMsg}
           supportErrorMsg={supportErrorMsg}
-          supportWhatsappData={supportWhatsappData}
+          supportWhatsappData={effectiveSupportContact}
           myTickets={myTickets}
           loadingMyTickets={loadingMyTickets}
           fetchMyTickets={fetchMyTickets}

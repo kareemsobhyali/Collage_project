@@ -196,7 +196,10 @@ export async function verifyTokenAndResolvePrincipal(
     if (!branchUser.branch?.isActive) {
       return { principal: null, errorStatus: 403, errorMessage: "عذراً، هذا الفرع موقوف حالياً من قبل الإدارة" };
     }
-    if (await isTokenRevoked(`branch_${branchUser.branchId}`, decoded.iat)) {
+    if (
+      (await isTokenRevoked(`branch_${branchUser.branchId}`, decoded.iat)) ||
+      (await isTokenRevoked(`branch_user_${branchUser.id}`, decoded.iat))
+    ) {
       return { principal: null, errorStatus: 401, errorMessage: "تم تحديث بيانات دخول الفرع، يرجى إعادة تسجيل الدخول" };
     }
     return {

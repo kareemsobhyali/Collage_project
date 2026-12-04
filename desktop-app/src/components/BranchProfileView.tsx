@@ -167,6 +167,15 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
   const [instapayHandle, setInstapayHandle] = useState<string>(p?.instapayHandle || '');
   const [cardEnabled, setCardEnabled] = useState<boolean>(p?.cardEnabled ?? false);
   const [requirePaymentProof, setRequirePaymentProof] = useState<boolean>(p?.requirePaymentProof ?? true);
+  const [paymentProofMode, setPaymentProofMode] = useState<'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER'>(
+    p?.paymentProofMode === 'AFTER_ORDER' || p?.paymentProofMode === 'WITH_DRIVER' || p?.paymentProofMode === 'BEFORE_ORDER'
+      ? p.paymentProofMode
+      : p?.requirePaymentProof === false
+      ? 'WITH_DRIVER'
+      : 'BEFORE_ORDER'
+  );
+  const [recommenderEnabled, setRecommenderEnabled] = useState<boolean>(branch?.recommenderEnabled ?? true);
+  const [supportPhone, setSupportPhone] = useState<string>(branch?.supportPhone || '');
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -280,7 +289,17 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
       setInstapayEnabled(payment?.instapayEnabled ?? false);
       setInstapayHandle(payment?.instapayHandle || '');
       setCardEnabled(payment?.cardEnabled ?? false);
-      setRequirePaymentProof(payment?.requirePaymentProof ?? true);
+      const cfgMode = payment?.paymentProofMode;
+      const resolvedMode: 'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER' =
+        cfgMode === 'AFTER_ORDER' || cfgMode === 'WITH_DRIVER' || cfgMode === 'BEFORE_ORDER'
+          ? cfgMode
+          : payment?.requirePaymentProof === false
+          ? 'WITH_DRIVER'
+          : 'BEFORE_ORDER';
+      setPaymentProofMode(resolvedMode);
+      setRequirePaymentProof(resolvedMode === 'BEFORE_ORDER');
+      setRecommenderEnabled(branch?.recommenderEnabled ?? true);
+      setSupportPhone(branch?.supportPhone || '');
     }
   }, [branch]);
 
@@ -541,6 +560,8 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
         name: name.trim(),
         phone: phone.trim() || undefined,
         address: finalAddress || undefined,
+        supportPhone: supportPhone.trim() || undefined,
+        recommenderEnabled,
         logoUrl: logoUrl.trim() || undefined,
         deliveryType,
         deliveryFee: parseFloat(deliveryFee) || 10,
@@ -634,7 +655,8 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
         vodafoneCashEnabled,
         instapayEnabled,
         cardEnabled,
-        requirePaymentProof,
+        requirePaymentProof: paymentProofMode === 'BEFORE_ORDER',
+        paymentProofMode,
       });
 
       if (res.branch) {
@@ -875,6 +897,10 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
         setPhone={setPhone}
         address={address}
         setAddress={setAddress}
+        supportPhone={supportPhone}
+        setSupportPhone={setSupportPhone}
+        recommenderEnabled={recommenderEnabled}
+        setRecommenderEnabled={setRecommenderEnabled}
         googleMapsUrl={googleMapsUrl}
         setGoogleMapsUrl={setGoogleMapsUrl}
         deliveryZoneMode={deliveryZoneMode}
@@ -911,6 +937,8 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
         setCardEnabled={setCardEnabled}
         requirePaymentProof={requirePaymentProof}
         setRequirePaymentProof={setRequirePaymentProof}
+        paymentProofMode={paymentProofMode}
+        setPaymentProofMode={setPaymentProofMode}
         paymentLoading={paymentLoading}
         paymentSuccess={paymentSuccess}
         paymentError={paymentError}

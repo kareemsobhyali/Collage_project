@@ -1,12 +1,13 @@
 import { Router, Response } from "express";
 import bcrypt from "bcryptjs";
 import prisma from "../../prisma.js";
-import { requireSuperAdmin, AuthRequest } from "../../middleware/auth.js";
+import { requireSuperAdmin, AuthRequest, revokeTokensForPrincipal } from "../../middleware/auth.js";
 import { 
   awardLoyaltyPointsIfCompleted,
   sendOrderCancellationWhatsAppAlert
 } from "../../services/settings.service.js";
-import { notifyUserUpdated } from "../../sockets/socketManager.js";
+import { notifyUserUpdated, sanitizeOrderForCustomer } from "../../sockets/socketManager.js";
+import { stripSensitiveOrderFields } from "../../utils/security.helpers.js";
 import { 
   getDriverBranchConfig, 
   setDriverBranchConfig, 
@@ -296,7 +297,9 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
 
         const orderRes = await tx.order.findUnique({
           where: { id },
-          include: { branch: true },
+          include: {
+            branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
+          },
         });
 
         if (claim.count === 1) {
@@ -335,7 +338,9 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
       updated = await prisma.order.update({
         where: { id },
         data: updateData,
-        include: { branch: true },
+        include: {
+          branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
+        },
       });
 
       if (status === "COMPLETED") {
@@ -346,8 +351,8 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
     const { getIO } = await import("../../sockets/socketManager.js");
     const io = getIO();
     if (io) {
-      io.to(`order_${id}`).emit("order_updated", updated);
-      io.to(`branch_${updated.branchId}`).emit("order_status_changed", updated);
+      io.to(`order_${id}`).emit("order_updated", sanitizeOrderForCustomer(updated));
+      io.to(`branch_${updated.branchId}`).emit("order_status_changed", stripSensitiveOrderFields(updated));
     }
 
     res.json({ success: true, order: updated });
@@ -479,6 +484,8 @@ router.put("/users/:id/reset-password", async (req: AuthRequest, res: Response) 
       data: { password: hashedPassword },
     });
 
+    await revokeTokensForPrincipal(`user_${id}`);
+
     res.json({ success: true, message: `تم تعيين كلمة المرور الجديدة للعميل (${user.name}) بنجاح` });
   } catch (error) {
     console.error("Admin reset user password error:", error);
@@ -588,11 +595,12 @@ router.post("/drivers", async (req: AuthRequest, res: Response) => {
       branchIds: selectedBranchIds,
     });
 
+    const { password: _createdPwd, ...safeCreatedDriver } = driver;
     res.status(201).json({
       success: true,
       message: "تمت إضافة كابتن التوصيل بنجاح ✅",
       driver: {
-        ...driver,
+        ...safeCreatedDriver,
         isAllBranches: config.isAllBranches,
         branchIds: config.branchIds,
       },
@@ -627,7 +635,8 @@ router.put("/drivers/:id", async (req: AuthRequest, res: Response) => {
       updateData.username = username.trim();
     }
     if (isActive !== undefined) updateData.isActive = Boolean(isActive);
-    if (password && password.trim()) {
+    const hasPasswordChange = Boolean(password && password.trim());
+    if (hasPasswordChange) {
       updateData.password = await bcrypt.hash(password.trim(), 10);
     }
 
@@ -640,6 +649,10 @@ router.put("/drivers/:id", async (req: AuthRequest, res: Response) => {
       },
     });
 
+    if (hasPasswordChange || updateData.isActive === false) {
+      await revokeTokensForPrincipal(`driver_${id}`);
+    }
+
     let config = await getDriverBranchConfig(id, updated.branchId);
     if (isAllBranches !== undefined || branchIds !== undefined) {
       config = await setDriverBranchConfig(id, {
@@ -648,11 +661,12 @@ router.put("/drivers/:id", async (req: AuthRequest, res: Response) => {
       });
     }
 
+    const { password: _updatedPwd, ...safeUpdatedDriver } = updated;
     res.json({
       success: true,
       message: "تم تعديل بيانات كابتن التوصيل بنجاح ✅",
       driver: {
-        ...updated,
+        ...safeUpdatedDriver,
         isAllBranches: config.isAllBranches,
         branchIds: config.branchIds,
       },
@@ -677,6 +691,10 @@ router.patch("/drivers/:id/toggle-active", async (req: AuthRequest, res: Respons
       where: { id },
       data: { isActive: !driver.isActive },
     });
+
+    if (!updated.isActive) {
+      await revokeTokensForPrincipal(`driver_${id}`);
+    }
 
     res.json({ success: true, isActive: updated.isActive });
   } catch (error) {

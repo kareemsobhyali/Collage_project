@@ -2,6 +2,7 @@ import { Server as SocketIOServer, Socket } from "socket.io";
 import prisma from "../prisma.js";
 import { verifyTokenAndResolvePrincipal } from "../middleware/auth.js";
 import { isAllowedCorsOrigin } from "../utils/safeFetch.js";
+import { stripSensitiveOrderFields } from "../utils/security.helpers.js";
 
 /**
  * هوية المتصل الموثقة بعد التحقق من التوكن وحالة الحساب في قاعدة البيانات
@@ -173,7 +174,8 @@ export function isAppRunningInForeground(role: "BRANCH" | "STUDENT" | "DRIVER", 
 
 function sanitizeOrderForDriverSocket(order: any): any {
   if (!order || typeof order !== "object") return order;
-  const { pickupPin, ...safeOrder } = order;
+  const cleaned = stripSensitiveOrderFields(order);
+  const { pickupPin, ...safeOrder } = cleaned as any;
   return safeOrder;
 }
 
@@ -604,18 +606,19 @@ export function getIO(): SocketIOServer {
 export function notifyBranchNewOrder(branchId: string, order: any): void {
   if (io) {
     // إرسال إشعار فوري للديسكتوب لتشغيل الصوت وعرض الطلب
-    io.to(`branch_${branchId}`).emit("new_order", order);
+    io.to(`branch_${branchId}`).emit("new_order", stripSensitiveOrderFields(order));
   }
 }
 
 /**
- * إزالة الملاحظات الإدارية الداخلية وبيانات الحظر من نسخة الطلب المرسلة للعميل
+ * إزالة الملاحظات الإدارية الداخلية وبيانات الحظر وأسرار الفرع/الحسابات من نسخة الطلب المرسلة للعميل
  */
 export function sanitizeOrderForCustomer(order: any): any {
   if (!order || typeof order !== "object") return order;
-  if (!order.user || typeof order.user !== "object") return order;
-  const { restaurantNotes, isBlocked, password, ...safeUser } = order.user;
-  return { ...order, user: safeUser };
+  const cleaned: any = stripSensitiveOrderFields(order);
+  if (!cleaned.user || typeof cleaned.user !== "object") return cleaned;
+  const { restaurantNotes, isBlocked, password, ...safeUser } = cleaned.user;
+  return { ...cleaned, user: safeUser };
 }
 
 /**
@@ -636,9 +639,9 @@ export function sanitizeGroupCartForPublic(cart: any): any {
 
 export function notifyOrderStatusChanged(orderId: string, branchId: string, order: any, driverId?: string): void {
   if (io) {
-    // نسخة الفرع الكاملة (تتضمن ملاحظات المطعم على العميل)
+    // نسخة الفرع الكاملة (تتضمن ملاحظات المطعم على العميل بدون أي أسرار كلمات مرور)
     if (branchId) {
-      io.to(`branch_${branchId}`).emit("order_status_updated", order);
+      io.to(`branch_${branchId}`).emit("order_status_updated", stripSensitiveOrderFields(order));
     }
 
     // نسخة العميل بدون الملاحظات الإدارية الداخلية (مع استثناء اتصالات الفرع لتجنب التكرار)
@@ -659,11 +662,15 @@ export function notifyOrderStatusChanged(orderId: string, branchId: string, orde
 
 export function notifyOrderAddonProposed(orderId: string, userId: string, payload: any): void {
   if (io) {
+    const safePayload =
+      payload && typeof payload === "object" && payload.order
+        ? { ...payload, order: sanitizeOrderForCustomer(payload.order) }
+        : payload;
     if (orderId) {
-      io.to(`order_${orderId}`).emit("order_addon_proposal", payload);
+      io.to(`order_${orderId}`).emit("order_addon_proposal", safePayload);
     }
     if (userId) {
-      io.to(`user_${userId}`).emit("order_addon_proposal", payload);
+      io.to(`user_${userId}`).emit("order_addon_proposal", safePayload);
     }
   }
 }
@@ -678,14 +685,16 @@ export function notifyDriverAssigned(driverId: string, order: any): void {
 export function notifyDriverRejectedOrder(branchId: string, payload: { orderId: string; orderNumber: number; driverName: string; reassignedTo?: string | null; order: any }): void {
   if (io) {
     // إشعار فوري للفرع مع تنبيه صوتي عاجل عند اعتذار/رفض الطيار لاستلام الطلب
-    io.to(`branch_${branchId}`).emit("driver_rejected_order", payload);
+    const safePayload = payload?.order ? { ...payload, order: stripSensitiveOrderFields(payload.order) } : payload;
+    io.to(`branch_${branchId}`).emit("driver_rejected_order", safePayload);
   }
 }
 
 export function notifyDriverReturnedOrder(branchId: string, payload: { orderId: string; orderNumber: number; driverName?: string; order: any; reason?: string }): void {
   if (io) {
     // إشعار فوري للفرع مع تنبيه صوتي عاجل عند إرجاع الطيار للطلب إلى الفرع
-    io.to(`branch_${branchId}`).emit("driver_returned_order", payload);
+    const safePayload = payload?.order ? { ...payload, order: stripSensitiveOrderFields(payload.order) } : payload;
+    io.to(`branch_${branchId}`).emit("driver_returned_order", safePayload);
   }
 }
 

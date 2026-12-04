@@ -532,6 +532,21 @@ export const api = {
     return data;
   },
 
+  // 8.67 إرفاق إيصال الدفع الإلكتروني بعد الطلب (لوضع AFTER_ORDER)
+  async submitOrderPaymentProof(
+    orderId: string,
+    payload: { paymentProofUrl: string; paymentSenderPhone: string }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/customer/orders/${orderId}/payment-proof`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل إرسال إيصال التحويل');
+    return data;
+  },
+
   // 8.7 جلب البانرات الإعلانية النشطة
   async getBanners() {
     const res = await fetch(`${API_BASE_URL}/customer/banners`);
@@ -614,6 +629,17 @@ export const api = {
     return data;
   },
 
+  async updateAddress(id: string, title: string, details: string, isDefault?: boolean) {
+    const res = await fetch(`${API_BASE_URL}/customer/addresses/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ title, details, isDefault }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تعديل العنوان');
+    return data;
+  },
+
   async deleteAddress(id: string) {
     const res = await fetch(`${API_BASE_URL}/customer/addresses/${id}`, {
       method: 'DELETE',
@@ -647,8 +673,14 @@ export const api = {
     return data;
   },
 
-  // إرسال تذكرة / بلاغ دعم فني للإدارة
-  async submitSupportTicket(ticket: { category: string; subject: string; message: string; orderNumber?: string }) {
+  // إرسال تذكرة / بلاغ دعم فني للإدارة والفرع
+  async submitSupportTicket(ticket: {
+    category: string;
+    subject: string;
+    message: string;
+    orderNumber?: string;
+    branchId?: string;
+  }) {
     const res = await fetch(`${API_BASE_URL}/customer/support-ticket`, {
       method: 'POST',
       headers: getHeaders(),
@@ -660,8 +692,9 @@ export const api = {
   },
 
   // استعلام سجل بلاغات وشكاوى العميل ومتابعة حالتها اللحظية
-  async getMySupportTickets() {
-    const res = await fetch(`${API_BASE_URL}/customer/support-tickets`, {
+  async getMySupportTickets(branchId?: string) {
+    const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    const res = await fetch(`${API_BASE_URL}/customer/support-tickets${qs}`, {
       headers: getHeaders(),
     });
     const data = await res.json();

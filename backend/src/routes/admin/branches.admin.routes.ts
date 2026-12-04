@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import prisma from "../../prisma.js";
-import { generateToken, requireSuperAdmin, AuthRequest } from "../../middleware/auth.js";
+import { generateToken, requireSuperAdmin, AuthRequest, revokeTokensForPrincipal } from "../../middleware/auth.js";
 import { 
   notifyBranchStatusChanged,
   notifyBranchesListChanged,
@@ -13,6 +13,8 @@ import {
   normalizeStoreDisplayMode,
   validateCategoryParentAssignment,
 } from "../../services/menuHierarchy.helpers.js";
+import { normalizePaymentProofMode } from "../../services/paymentMode.helpers.js";
+import { hashSettingsPassword, sanitizeBranchForResponse } from "../../utils/security.helpers.js";
 
 const router = Router();
 
@@ -92,10 +94,7 @@ router.post("/login", async (req: Request, res: Response) => {
               branchName: branchUser.branch.name,
               branchLogo: branchUser.branch.logoUrl,
             },
-            branch: {
-              ...branchUser.branch,
-              hasSettingsPassword: Boolean(branchUser.branch.settingsPassword),
-            },
+            branch: sanitizeBranchForResponse(branchUser.branch),
           });
           return;
         }
@@ -188,6 +187,8 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       settingsPassword,
       requireCustomerVerification,
       storeDisplayMode,
+      recommenderEnabled,
+      supportPhone,
     } = req.body;
 
     if (!name) {
@@ -252,12 +253,17 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
         } : undefined,
         allowDelivery: allowDelivery !== undefined ? Boolean(allowDelivery) : true,
         allowPickup: allowPickup !== undefined ? Boolean(allowPickup) : true,
-        settingsPassword: settingsPassword ? String(settingsPassword).trim() : null,
+        settingsPassword:
+          settingsPassword && String(settingsPassword).trim()
+            ? await hashSettingsPassword(String(settingsPassword))
+            : null,
         requireCustomerVerification:
           requireCustomerVerification !== undefined
             ? parseBranchVerificationSetting(requireCustomerVerification)
             : null,
         storeDisplayMode: normalizeStoreDisplayMode(storeDisplayMode),
+        recommenderEnabled: recommenderEnabled !== undefined ? Boolean(recommenderEnabled) : true,
+        supportPhone: supportPhone ? String(supportPhone).trim() : null,
         isActive: true,
         paymentConfig: {
           create: {
@@ -337,7 +343,7 @@ router.put("/branches/:id/status", async (req: AuthRequest, res: Response) => {
     notifyBranchStatusChanged(id, { isActive: updated.isActive });
     notifyBranchesListChanged();
 
-    res.json({ success: true, branch: updated });
+    res.json({ success: true, branch: sanitizeBranchForResponse(updated) });
   } catch (error) {
     console.error("Update branch status error:", error);
     res.status(500).json({ error: "فشل تحديث حالة الفرع" });
@@ -377,6 +383,8 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
       managerPassword,
       requireCustomerVerification,
       storeDisplayMode,
+      recommenderEnabled,
+      supportPhone,
     } = req.body;
 
     const cleanPosUsername = posUsername?.trim();
@@ -447,7 +455,12 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
         operationalStatus: operationalStatus !== undefined ? String(operationalStatus).trim() : undefined,
         closedUntil: closedUntil !== undefined ? (closedUntil ? new Date(closedUntil) : null) : undefined,
         closingReason: closingReason !== undefined ? (closingReason ? String(closingReason).trim() : null) : undefined,
-        settingsPassword: settingsPassword !== undefined ? (settingsPassword ? String(settingsPassword).trim() : null) : undefined,
+        settingsPassword:
+          settingsPassword !== undefined
+            ? settingsPassword && String(settingsPassword).trim()
+              ? await hashSettingsPassword(String(settingsPassword))
+              : null
+            : undefined,
         cashbackEnabled: cashbackEnabled !== undefined ? Boolean(cashbackEnabled) : undefined,
         cashbackPercentage: cashbackPercentage !== undefined ? Math.max(0, Math.min(100, parseFloat(cashbackPercentage) || 0)) : undefined,
         requireCustomerVerification:
@@ -456,6 +469,10 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
             : undefined,
         storeDisplayMode:
           storeDisplayMode !== undefined ? normalizeStoreDisplayMode(storeDisplayMode) : undefined,
+        recommenderEnabled:
+          recommenderEnabled !== undefined ? Boolean(recommenderEnabled) : undefined,
+        supportPhone:
+          supportPhone !== undefined ? (supportPhone ? String(supportPhone).trim() : null) : undefined,
       },
       include: {
         deliveryZones: true,
@@ -488,6 +505,9 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
           where: { id: existingStaff.id },
           data: updateData,
         });
+        if (cleanPosPassword) {
+          await revokeTokensForPrincipal(`branch_user_${existingStaff.id}`);
+        }
       } else if (cleanPosPassword) {
         const hashed = await bcrypt.hash(cleanPosPassword, 10);
         await prisma.branchUser.create({
@@ -514,6 +534,9 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
           where: { id: managerUser.id },
           data: updateData,
         });
+        if (cleanManagerPassword) {
+          await revokeTokensForPrincipal(`branch_user_${managerUser.id}`);
+        }
       } else if (cleanManagerPassword) {
         const hashed = await bcrypt.hash(cleanManagerPassword, 10);
         await prisma.branchUser.create({
@@ -530,7 +553,7 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
     notifyBranchStatusChanged(id, updated);
     notifyBranchesListChanged();
 
-    res.json({ success: true, branch: updated });
+    res.json({ success: true, branch: sanitizeBranchForResponse(updated) });
   } catch (error) {
     console.error("Update branch details error:", error);
     res.status(500).json({ error: "فشل تحديث بيانات الفرع" });
@@ -599,7 +622,10 @@ router.post("/branches/:id/credentials", async (req: AuthRequest, res: Response)
       await prisma.branch.update({
         where: { id },
         data: {
-          settingsPassword: settingsPassword ? String(settingsPassword).trim() : null,
+          settingsPassword:
+          settingsPassword && String(settingsPassword).trim()
+            ? await hashSettingsPassword(String(settingsPassword))
+            : null,
         },
       });
     }
@@ -634,6 +660,9 @@ router.post("/branches/:id/credentials", async (req: AuthRequest, res: Response)
           where: { id: existingStaff.id },
           data: updateData,
         });
+        if (finalPosPassword) {
+          await revokeTokensForPrincipal(`branch_user_${existingStaff.id}`);
+        }
       } else if (finalPosPassword) {
         const hashed = await bcrypt.hash(finalPosPassword, 10);
         await prisma.branchUser.create({
@@ -675,6 +704,9 @@ router.post("/branches/:id/credentials", async (req: AuthRequest, res: Response)
           where: { id: managerUser.id },
           data: updateData,
         });
+        if (cleanManagerPassword) {
+          await revokeTokensForPrincipal(`branch_user_${managerUser.id}`);
+        }
       } else if (cleanManagerPassword) {
         const hashed = await bcrypt.hash(cleanManagerPassword, 10);
         await prisma.branchUser.create({
@@ -873,11 +905,15 @@ router.put("/branches/:id/payment-methods", async (req: AuthRequest, res: Respon
       instapayHandle,
       cardEnabled,
       requirePaymentProof,
+      paymentProofMode,
     } = req.body;
 
-    await prisma.$executeRawUnsafe(
-      `ALTER TABLE "BranchPaymentConfig" ADD COLUMN IF NOT EXISTS "requirePaymentProof" BOOLEAN NOT NULL DEFAULT true;`
-    ).catch(() => {});
+    const hasModeUpdate = paymentProofMode !== undefined || requirePaymentProof !== undefined;
+    const resolvedProofMode = hasModeUpdate
+      ? normalizePaymentProofMode(paymentProofMode, requirePaymentProof)
+      : undefined;
+    const resolvedRequireProof =
+      resolvedProofMode !== undefined ? resolvedProofMode === "BEFORE_ORDER" : undefined;
 
     const updatedConfig = await prisma.branchPaymentConfig.upsert({
       where: { branchId: id },
@@ -890,7 +926,8 @@ router.put("/branches/:id/payment-methods", async (req: AuthRequest, res: Respon
         instapayEnabled: instapayEnabled !== undefined ? Boolean(instapayEnabled) : undefined,
         instapayHandle: instapayHandle !== undefined ? instapayHandle : undefined,
         cardEnabled: cardEnabled !== undefined ? Boolean(cardEnabled) : undefined,
-        requirePaymentProof: (requirePaymentProof !== undefined ? Boolean(requirePaymentProof) : undefined) as any,
+        requirePaymentProof: resolvedRequireProof as any,
+        paymentProofMode: resolvedProofMode as any,
       },
       create: {
         branchId: id,
@@ -902,7 +939,8 @@ router.put("/branches/:id/payment-methods", async (req: AuthRequest, res: Respon
         instapayEnabled: instapayEnabled !== undefined ? Boolean(instapayEnabled) : false,
         instapayHandle: instapayHandle || null,
         cardEnabled: cardEnabled !== undefined ? Boolean(cardEnabled) : false,
-        requirePaymentProof: (requirePaymentProof !== undefined ? Boolean(requirePaymentProof) : true) as any,
+        requirePaymentProof: (resolvedRequireProof ?? true) as any,
+        paymentProofMode: (resolvedProofMode ?? "BEFORE_ORDER") as any,
       },
     });
 

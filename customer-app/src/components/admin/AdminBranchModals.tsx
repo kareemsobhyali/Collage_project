@@ -166,6 +166,10 @@ export const AdminBranchModals: React.FC<any> = ({
   setNewVerificationMode,
   newStoreDisplayMode,
   setNewStoreDisplayMode,
+  newRecommenderEnabled,
+  setNewRecommenderEnabled,
+  newSupportPhone,
+  setNewSupportPhone,
   editName,
   setEditName,
   editPosUsername,
@@ -181,6 +185,10 @@ export const AdminBranchModals: React.FC<any> = ({
   setEditVerificationMode,
   editStoreDisplayMode,
   setEditStoreDisplayMode,
+  editRecommenderEnabled,
+  setEditRecommenderEnabled,
+  editSupportPhone,
+  setEditSupportPhone,
   globalVerificationEnabled,
   setEditSettingsPassword,
   editCashbackEnabled,
@@ -256,6 +264,8 @@ export const AdminBranchModals: React.FC<any> = ({
   setCardEnabled,
   requirePaymentProof,
   setRequirePaymentProof,
+  paymentProofMode,
+  setPaymentProofMode,
   credPosUsername,
   setCredPosUsername,
   credPosPassword,
@@ -601,6 +611,24 @@ export const AdminBranchModals: React.FC<any> = ({
                     </button>
                   ))}
                 </div>
+                <div className="pt-2 border-t border-indigo-200/70 space-y-2">
+                  <label className="flex items-center justify-between gap-2 text-[11px] font-black text-indigo-950 cursor-pointer">
+                    <span>🎲 تفعيل خاصية &quot;مش عارف تختار؟&quot; للعملاء</span>
+                    <input
+                      type="checkbox"
+                      checked={newRecommenderEnabled !== false}
+                      onChange={(e) => setNewRecommenderEnabled?.(e.target.checked)}
+                      className="w-4 h-4 text-indigo-600 rounded"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={newSupportPhone || ''}
+                    onChange={(e) => setNewSupportPhone?.(e.target.value)}
+                    placeholder="رقم واتساب البلاغات والشكاوى الخاص بالفرع (اختياري)"
+                    className="w-full px-3 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs font-mono text-slate-900"
+                  />
+                </div>
               </div>
 
               {/* إعداد تفعيل حسابات عملاء المتجر لأول مرة */}
@@ -756,7 +784,7 @@ export const AdminBranchModals: React.FC<any> = ({
                         try {
                           navigator.clipboard.writeText(apkLink);
                         } catch {}
-                        window.open(apkLink, '_blank');
+                        window.open(apkLink, '_blank', 'noopener,noreferrer');
                       }}
                       className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black transition-colors shrink-0 shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95"
                     >
@@ -1742,6 +1770,24 @@ export const AdminBranchModals: React.FC<any> = ({
                     </button>
                   ))}
                 </div>
+                <div className="pt-2 border-t border-indigo-200/70 space-y-2">
+                  <label className="flex items-center justify-between gap-2 text-[11px] font-black text-indigo-950 cursor-pointer">
+                    <span>🎲 تفعيل خاصية &quot;مش عارف تختار؟&quot; للعملاء</span>
+                    <input
+                      type="checkbox"
+                      checked={editRecommenderEnabled !== false}
+                      onChange={(e) => setEditRecommenderEnabled?.(e.target.checked)}
+                      className="w-4 h-4 text-indigo-600 rounded"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={editSupportPhone || ''}
+                    onChange={(e) => setEditSupportPhone?.(e.target.value)}
+                    placeholder="رقم واتساب البلاغات والشكاوى الخاص بالفرع (اختياري)"
+                    className="w-full px-3 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs font-mono text-slate-900"
+                  />
+                </div>
               </div>
 
               {/* التحكم المنفصل في تفعيل حسابات العملاء عبر الواتساب لهذا المتجر */}
@@ -1893,34 +1939,56 @@ export const AdminBranchModals: React.FC<any> = ({
                 />
               </div>
 
-              {/* تحصيل المحافظ الإلكترونية وإنستاباي (إلزام إيصال أم تحصيل عند الاستلام) */}
+              {/* طريقة تحصيل المحافظ الإلكترونية وإنستاباي (3 أوضاع) */}
               <div className="p-3.5 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-xs text-indigo-950 block">طريقة تحصيل المحافظ وإنستاباي</span>
-                    <span className="text-[11px] text-indigo-800 leading-tight block mt-0.5">
-                      {requirePaymentProof
-                        ? 'إلزام العميل برفع سكرين شوت الإيصال ورقم المحفظة أثناء الطلب'
-                        : 'الدفع عند الاستلام مع الكابتن (عرض رقم المحفظة/إنستاباي فقط بدون إيصال)'}
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={requirePaymentProof}
-                    onChange={e => setRequirePaymentProof(e.target.checked)}
-                    className="w-4 h-4 rounded text-indigo-600"
-                  />
+                <div>
+                  <span className="font-bold text-xs text-indigo-950 block">سياسة تأكيد الدفع للمحافظ وإنستاباي</span>
+                  <span className="text-[11px] text-indigo-800 block mt-0.5">
+                    اختر متى يرفع العميل صورة إيصال التحويل عند اختيار فودافون كاش أو إنستاباي:
+                  </span>
                 </div>
-                <div className="text-[10px] font-bold">
-                  {requirePaymentProof ? (
-                    <span className="text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 inline-block">
-                      🔒 إلزامي إرفاق إيصال ورقم المحفظة مسبقاً
-                    </span>
-                  ) : (
-                    <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-block">
-                      🛵 تحويل ودفع مباشر عند وصول الطيار للعميل
-                    </span>
-                  )}
+                <div className="space-y-1.5 text-xs">
+                  {[
+                    {
+                      key: 'BEFORE_ORDER',
+                      title: '🔒 إلزام الدفع ورفع الإيصال قبل إتمام الطلب',
+                      desc: 'لا يمكن إرسال الطلب إلا بعد إدخال رقم المحفظة ورفع صورة الإيصال',
+                    },
+                    {
+                      key: 'AFTER_ORDER',
+                      title: '🧾 إتمام الطلب أولاً ثم رفع الإيصال بعد الطلب',
+                      desc: 'يتم تأكيد الطلب أولاً ويرفع العميل صورة الإيصال من شاشة متابعة الطلب',
+                    },
+                    {
+                      key: 'WITH_DRIVER',
+                      title: '🛵 الدفع والتحويل عند الاستلام مع الطيار',
+                      desc: 'يُعرض الرقم للتحويل المباشر مع الطيار بدون رفع إيصال',
+                    },
+                  ].map((modeOpt) => {
+                    const currentMode =
+                      paymentProofMode || (requirePaymentProof ? 'BEFORE_ORDER' : 'WITH_DRIVER');
+                    const active = currentMode === modeOpt.key;
+                    return (
+                      <button
+                        key={modeOpt.key}
+                        type="button"
+                        onClick={() => {
+                          setPaymentProofMode?.(modeOpt.key);
+                          setRequirePaymentProof(modeOpt.key === 'BEFORE_ORDER');
+                        }}
+                        className={`w-full p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                        }`}
+                      >
+                        <div className="font-black text-[11px]">{modeOpt.title}</div>
+                        <div className={`text-[10px] mt-0.5 ${active ? 'text-indigo-100' : 'text-slate-500'}`}>
+                          {modeOpt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
               </div>

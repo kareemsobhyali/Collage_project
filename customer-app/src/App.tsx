@@ -1821,8 +1821,6 @@ export function App() {
 
     setCart([...cart, { ...itemToAdd, branchId: selectedBranch?.id || cart[0]?.branchId }]);
     touchCartTimestamp();
-    setActivationToast('تمت إضافة الصنف إلى السلة بنجاح 🛒');
-    setTimeout(() => setActivationToast(null), 2500);
   };
 
   const handleKeepRestoredAndAdd = () => {
@@ -1832,8 +1830,6 @@ export function App() {
     }
     setShowRestoredCartModal(false);
     setPendingItemToAdd(null);
-    setActivationToast('تمت إضافة الصنف واستكمال سلتك السابقة بنجاح 🛒');
-    setTimeout(() => setActivationToast(null), 3000);
   };
 
   const handleClearRestoredAndAdd = () => {
@@ -1845,8 +1841,6 @@ export function App() {
     }
     setShowRestoredCartModal(false);
     setPendingItemToAdd(null);
-    setActivationToast('تم إفراغ السلة السابقة وبدء طلب جديد بنجاح 🛒');
-    setTimeout(() => setActivationToast(null), 3000);
   };
 
   const handleCancelRestoredPrompt = () => {

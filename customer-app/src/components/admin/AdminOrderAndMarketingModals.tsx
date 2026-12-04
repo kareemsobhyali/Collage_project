@@ -464,7 +464,7 @@ export const AdminOrderAndMarketingModals: React.FC<any> = ({
                           src={getFullImageUrl(selectedOrderDetails.paymentProofUrl)}
                           alt="إيصال التحويل"
                           className="max-h-52 w-auto object-contain cursor-pointer hover:opacity-95 transition-opacity rounded-lg"
-                          onClick={() => window.open(getFullImageUrl(selectedOrderDetails.paymentProofUrl), '_blank')}
+                          onClick={() => window.open(getFullImageUrl(selectedOrderDetails.paymentProofUrl), '_blank', 'noopener,noreferrer')}
                         />
                       </div>
                     </div>

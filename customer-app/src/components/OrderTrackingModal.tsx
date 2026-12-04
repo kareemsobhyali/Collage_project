@@ -19,9 +19,12 @@ import {
   ShieldCheck,
   Calendar,
   AlertTriangle,
-  ArrowRight
+  ArrowRight,
+  Upload,
+  Copy,
+  Image as ImageIcon,
 } from 'lucide-react';
-import { api, API_BASE_URL, getCustomerTokenForScope, updateCustomerUserForScope } from '../services/api';
+import { api, API_BASE_URL, getFullImageUrl, getCustomerTokenForScope, updateCustomerUserForScope } from '../services/api';
 import { notifyOrderStatusPush, sendWebNotification, playProposalChime } from '../services/notifications';
 import { LiveOrderMap } from './LiveOrderMap';
 import { SpinTheWheelModal } from './SpinTheWheelModal';
@@ -78,6 +81,13 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   const [cancelling, setCancelling] = useState(false);
   const [showCancelConfirmModal, setShowCancelConfirmModal] = useState(false);
   const [currentTime, setCurrentTime] = useState<number>(Date.now());
+  const [postProofSender, setPostProofSender] = useState<string>(initialOrder?.paymentSenderPhone || '');
+  const [postProofUrl, setPostProofUrl] = useState<string>(initialOrder?.paymentProofUrl || '');
+  const [uploadingPostProof, setUploadingPostProof] = useState(false);
+  const [submittingPostProof, setSubmittingPostProof] = useState(false);
+  const [postProofError, setPostProofError] = useState<string | null>(null);
+  const [postProofSuccess, setPostProofSuccess] = useState<string | null>(null);
+  const [copiedTransferAccount, setCopiedTransferAccount] = useState(false);
   const [refreshingOrder, setRefreshingOrder] = useState<boolean>(false);
   const [showWheelModal, setShowWheelModal] = useState(false);
   const socketRef = useRef<Socket | null>(null);
@@ -1343,6 +1353,186 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               <span className="text-base font-black text-indigo-700">{order.total} ج.م</span>
             </div>
           </div>
+
+          {/* Post-Order Electronic Payment Proof Upload / Status */}
+          {(() => {
+            const isElectronic =
+              order.paymentMethod === 'VODAFONE_CASH' || order.paymentMethod === 'INSTAPAY';
+            const payCfg = order.branch?.paymentConfig;
+            const resolvedMode =
+              payCfg?.paymentProofMode === 'AFTER_ORDER' ||
+              payCfg?.paymentProofMode === 'WITH_DRIVER' ||
+              payCfg?.paymentProofMode === 'BEFORE_ORDER'
+                ? payCfg.paymentProofMode
+                : payCfg?.requirePaymentProof === false
+                ? 'WITH_DRIVER'
+                : 'BEFORE_ORDER';
+
+            if (!isElectronic || status === 'REJECTED' || status === 'CANCELLED' || resolvedMode === 'WITH_DRIVER') {
+              return null;
+            }
+
+            if (order.paymentProofUrl) {
+              return (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3 text-xs">
+                  <img
+                    src={getFullImageUrl(order.paymentProofUrl)}
+                    alt="إيصال التحويل"
+                    className="w-12 h-12 rounded-lg object-cover border border-emerald-300 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-black text-emerald-800">تم إرفاق إيصال التحويل بنجاح ✓</div>
+                    {order.paymentSenderPhone && (
+                      <div className="text-[11px] text-emerald-700 font-mono mt-0.5">
+                        المحول من: {order.paymentSenderPhone}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            const transferTarget =
+              order.paymentMethod === 'VODAFONE_CASH'
+                ? payCfg?.vodafoneCashNumber
+                : payCfg?.instapayHandle;
+
+            const handleUploadProofFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              try {
+                setUploadingPostProof(true);
+                setPostProofError(null);
+                const res = await api.uploadImage(file);
+                if (!res?.url) throw new Error('فشل رفع صورة الإيصال');
+                setPostProofUrl(res.url);
+              } catch (err: any) {
+                setPostProofError(err?.message || 'فشل رفع صورة الإيصال');
+              } finally {
+                setUploadingPostProof(false);
+                e.target.value = '';
+              }
+            };
+
+            const handleSendPostProof = async (e: React.FormEvent) => {
+              e.preventDefault();
+              setPostProofError(null);
+              setPostProofSuccess(null);
+              const cleanSender = postProofSender.trim();
+              if (!cleanSender) {
+                setPostProofError(
+                  order.paymentMethod === 'VODAFONE_CASH'
+                    ? 'يرجى إدخال رقم المحفظة المحول منها'
+                    : 'يرجى إدخال حساب أو رقم إنستاباي المحول منه'
+                );
+                return;
+              }
+              if (!postProofUrl) {
+                setPostProofError('يرجى رفع صورة إيصال التحويل أولاً');
+                return;
+              }
+              try {
+                setSubmittingPostProof(true);
+                const res = await api.submitOrderPaymentProof(order.id, {
+                  paymentProofUrl: postProofUrl,
+                  paymentSenderPhone: cleanSender,
+                });
+                if (res?.order) {
+                  setOrder(res.order);
+                  onOrderUpdated?.(res.order);
+                }
+                setPostProofSuccess('تم إرسال إيصال الدفع للفرع بنجاح ✓');
+              } catch (err: any) {
+                setPostProofError(err?.message || 'فشل حفظ إيصال الدفع');
+              } finally {
+                setSubmittingPostProof(false);
+              }
+            };
+
+            return (
+              <form
+                onSubmit={handleSendPostProof}
+                className="p-3.5 bg-sky-50 border border-sky-200 rounded-2xl space-y-2.5 text-xs"
+              >
+                <div className="flex items-center gap-2 text-sky-950 font-black">
+                  <ImageIcon className="w-4 h-4 text-sky-700 shrink-0" />
+                  <span>ارفع إيصال التحويل لتأكيد الدفع ({order.total} ج.م)</span>
+                </div>
+
+                {transferTarget && (
+                  <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-xl border border-sky-200">
+                    <span className="text-[11px] text-slate-700 truncate">
+                      {order.paymentMethod === 'VODAFONE_CASH' ? 'رقم المحفظة: ' : 'معرف إنستاباي: '}
+                      <strong className="font-mono text-indigo-700">{transferTarget}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(transferTarget).catch(() => {});
+                        setCopiedTransferAccount(true);
+                        setTimeout(() => setCopiedTransferAccount(false), 1800);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 text-[10px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>{copiedTransferAccount ? 'تم النسخ' : 'نسخ'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {postProofError && (
+                  <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px] font-bold">
+                    {postProofError}
+                  </div>
+                )}
+                {postProofSuccess && (
+                  <div className="p-2 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg text-[11px] font-bold">
+                    {postProofSuccess}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  placeholder={
+                    order.paymentMethod === 'VODAFONE_CASH'
+                      ? 'رقم المحفظة المحول منها (11 رقم)...'
+                      : 'اسم حسابك أو رقمك على إنستاباي...'
+                  }
+                  value={postProofSender}
+                  onChange={(e) => setPostProofSender(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-sky-200 rounded-xl text-xs font-mono font-bold text-slate-900"
+                />
+
+                <div className="flex items-center gap-2">
+                  <label className="flex-1 py-2 px-3 bg-white hover:bg-sky-100/60 border border-dashed border-sky-400 rounded-xl text-[11px] font-black text-sky-900 flex items-center justify-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {uploadingPostProof
+                        ? 'جاري رفع الصورة...'
+                        : postProofUrl
+                        ? 'تم رفع الإيصال ✓ (تغيير)'
+                        : 'اختر صورة الإيصال'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadProofFile}
+                      className="hidden"
+                      disabled={uploadingPostProof}
+                    />
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={submittingPostProof || uploadingPostProof}
+                    className="py-2 px-4 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-black disabled:opacity-50 cursor-pointer"
+                  >
+                    {submittingPostProof ? 'جاري الإرسال...' : 'تأكيد الإيصال'}
+                  </button>
+                </div>
+              </form>
+            );
+          })()}
         </div>
 
         {/* Footer: Cancel Button or Close */}

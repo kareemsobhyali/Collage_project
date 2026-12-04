@@ -992,11 +992,25 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     );
   };
 
+  const paymentProofMode: 'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER' =
+    paymentConfig?.paymentProofMode === 'AFTER_ORDER' ||
+    paymentConfig?.paymentProofMode === 'WITH_DRIVER' ||
+    paymentConfig?.paymentProofMode === 'BEFORE_ORDER'
+      ? paymentConfig.paymentProofMode
+      : paymentConfig?.requirePaymentProof === false
+      ? 'WITH_DRIVER'
+      : 'BEFORE_ORDER';
+
   const toggleSection = (id: CheckoutSectionId) => {
-    setOpenSections((prev: Record<CheckoutSectionId, boolean>) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
+    setOpenSections((prev: Record<CheckoutSectionId, boolean>) => {
+      const willOpen = !prev[id];
+      return {
+        CART: willOpen && id === 'CART',
+        DELIVERY: willOpen && id === 'DELIVERY',
+        PAYMENT: willOpen && id === 'PAYMENT',
+        SUMMARY: willOpen && id === 'SUMMARY',
+      };
+    });
   };
 
   const openOnlySection = (id: CheckoutSectionId) => {
@@ -1049,7 +1063,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     }
 
     if (id === 'PAYMENT') {
-      const requirePaymentProof = paymentConfig?.requirePaymentProof !== false;
+      const requirePaymentProof = paymentProofMode === 'BEFORE_ORDER';
       if (requirePaymentProof && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && total > 0) {
         if (paymentMethod === 'VODAFONE_CASH') {
           const cleanSender = paymentSenderPhone.trim();
@@ -1151,7 +1165,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
       setAddressText(finalDeliveryAddress);
     }
 
-    const requirePaymentProof = paymentConfig?.requirePaymentProof !== false;
+    const requirePaymentProof = paymentProofMode === 'BEFORE_ORDER';
 
     if (requirePaymentProof && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && total > 0) {
       if (paymentMethod === 'VODAFONE_CASH') {
@@ -1639,6 +1653,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
                   onRequireAuth={onRequireAuth}
                   orderType={orderType}
                   paymentConfig={paymentConfig}
+                  paymentProofMode={paymentProofMode}
                   paymentMethod={paymentMethod}
                   setPaymentMethod={setPaymentMethod}
                   notes={notes}

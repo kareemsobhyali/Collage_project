@@ -21,6 +21,10 @@ interface BranchSettingsAndFinanceTabsProps {
   setEditPhone: (val: string) => void;
   editAddress: string;
   setEditAddress: (val: string) => void;
+  editSupportPhone: string;
+  setEditSupportPhone: (val: string) => void;
+  editRecommenderEnabled: boolean;
+  setEditRecommenderEnabled: (val: boolean) => void;
   editCuisine: string;
   setEditCuisine: (val: string) => void;
   editStoreDisplayMode: 'RESTAURANT' | 'MARKET';
@@ -29,6 +33,8 @@ interface BranchSettingsAndFinanceTabsProps {
   setEditOpeningTime: (val: string) => void;
   editClosingTime: string;
   setEditClosingTime: (val: string) => void;
+  editWorkingDays: string;
+  setEditWorkingDays: (val: string) => void;
   editCashEnabled: boolean;
   setEditCashEnabled: (val: boolean) => void;
   editVodafoneCashEnabled: boolean;
@@ -39,8 +45,8 @@ interface BranchSettingsAndFinanceTabsProps {
   setEditInstapayEnabled: (val: boolean) => void;
   editInstapayUsername: string;
   setEditInstapayUsername: (val: string) => void;
-  editRequirePaymentProof: boolean;
-  setEditRequirePaymentProof: (val: boolean) => void;
+  editPaymentProofMode: 'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER';
+  setEditPaymentProofMode: (val: 'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER') => void;
   editReceiptHeader: string;
   setEditReceiptHeader: (val: string) => void;
   editReceiptFooter: string;
@@ -69,6 +75,10 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
   setEditPhone,
   editAddress,
   setEditAddress,
+  editSupportPhone,
+  setEditSupportPhone,
+  editRecommenderEnabled,
+  setEditRecommenderEnabled,
   editCuisine,
   setEditCuisine,
   editStoreDisplayMode,
@@ -77,6 +87,8 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
   setEditOpeningTime,
   editClosingTime,
   setEditClosingTime,
+  editWorkingDays,
+  setEditWorkingDays,
   editCashEnabled,
   setEditCashEnabled,
   editVodafoneCashEnabled,
@@ -87,8 +99,8 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
   setEditInstapayEnabled,
   editInstapayUsername,
   setEditInstapayUsername,
-  editRequirePaymentProof,
-  setEditRequirePaymentProof,
+  editPaymentProofMode,
+  setEditPaymentProofMode,
   editReceiptHeader,
   setEditReceiptHeader,
   editReceiptFooter,
@@ -155,6 +167,18 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
             </div>
             <div>
               <label className="block text-slate-700 font-bold mb-1">
+                رقم واتساب الشكاوى والبلاغات الخاص بالفرع
+              </label>
+              <input
+                type="text"
+                placeholder="مثال: 01012345678 (يظهر للعملاء في صفحة الشكاوى)"
+                value={editSupportPhone}
+                onChange={(e) => setEditSupportPhone(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">
                 نوع المأكولات / التصنيف
               </label>
               <input
@@ -166,6 +190,24 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
               />
             </div>
           </div>
+
+          {/* تفعيل أو إيقاف خاصية مش عارف تختار */}
+          <label className="flex items-center justify-between p-3 bg-amber-50/70 rounded-2xl border border-amber-200 cursor-pointer">
+            <div>
+              <span className="font-black text-xs text-amber-950 block">
+                🎲 تفعيل ميزة &quot;مش عارف تختار؟&quot; للعملاء
+              </span>
+              <span className="text-[11px] text-amber-800 block mt-0.5">
+                إظهار أو إخفاء زر الترشيح الذكي العشوائي في واجهة المنيو
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={editRecommenderEnabled}
+              onChange={(e) => setEditRecommenderEnabled(e.target.checked)}
+              className="w-4 h-4 text-amber-600 rounded cursor-pointer"
+            />
+          </label>
 
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <div>
@@ -238,6 +280,46 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
               />
             </div>
           </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <label className="block text-xs font-bold text-slate-700">أيام العمل الرسمية:</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { key: 'SAT', label: 'السبت' },
+                { key: 'SUN', label: 'الأحد' },
+                { key: 'MON', label: 'الاثنين' },
+                { key: 'TUE', label: 'الثلاثاء' },
+                { key: 'WED', label: 'الأربعاء' },
+                { key: 'THU', label: 'الخميس' },
+                { key: 'FRI', label: 'الجمعة' },
+              ].map((day) => {
+                const activeDays = (editWorkingDays || '')
+                  .split(',')
+                  .map((d: string) => d.trim().toUpperCase())
+                  .filter(Boolean);
+                const isSelected = activeDays.includes(day.key);
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    onClick={() => {
+                      const next = isSelected
+                        ? activeDays.filter((d: string) => d !== day.key)
+                        : [...activeDays, day.key];
+                      setEditWorkingDays(next.join(','));
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-purple-50'
+                    }`}
+                  >
+                    {day.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Payment Methods */}
@@ -306,18 +388,55 @@ export const BranchSettingsAndFinanceTabs: React.FC<BranchSettingsAndFinanceTabs
               )}
             </div>
 
-            {/* Require receipt proof */}
-            <label className="flex items-center justify-between p-3 bg-purple-50/50 rounded-2xl border border-purple-200 cursor-pointer">
-              <span className="font-bold text-purple-900">
-                إلزام العميل برفع صورة إيصال التحويل عند الدفع بالمحفظة/انستاباي
-              </span>
-              <input
-                type="checkbox"
-                checked={editRequirePaymentProof}
-                onChange={(e) => setEditRequirePaymentProof(e.target.checked)}
-                className="w-4 h-4 text-purple-600 rounded"
-              />
-            </label>
+            {/* 3-mode transfer confirmation */}
+            <div className="p-3.5 bg-purple-50/50 rounded-2xl border border-purple-200 space-y-2.5">
+              <div>
+                <span className="font-bold text-purple-950 block">
+                  سياسة الدفع عند اختيار فودافون كاش أو إنستاباي
+                </span>
+                <span className="text-[11px] text-purple-700 block mt-0.5">
+                  اختر كيف يتعامل النظام مع تحصيل التحويل وإثبات الإيصال:
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2">
+                {[
+                  {
+                    key: 'BEFORE_ORDER' as const,
+                    title: '🔒 إلزام الدفع ورفع الإيصال قبل إتمام الطلب',
+                    desc: 'يُطلب من العميل إدخال رقم المحفظة/الحساب ورفع صورة الإيصال قبل تأكيد الطلب',
+                  },
+                  {
+                    key: 'AFTER_ORDER' as const,
+                    title: '🧾 الطلب أولاً ثم رفع الإيصال بعد الطلب',
+                    desc: 'يُنشأ الطلب مباشرة ويرفع العميل صورة الإيصال من شاشة متابعة الطلب للتأكيد',
+                  },
+                  {
+                    key: 'WITH_DRIVER' as const,
+                    title: '🛵 الدفع والتحويل عند الاستلام مع الطيار',
+                    desc: 'يتم عرض بيانات التحويل للعميل للدفع المباشر عند وصول الطيار بدون رفع إيصال',
+                  },
+                ].map((opt) => {
+                  const active = editPaymentProofMode === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setEditPaymentProofMode(opt.key)}
+                      className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                        active
+                          ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50'
+                      }`}
+                    >
+                      <div className="font-black text-xs">{opt.title}</div>
+                      <p className={`text-[10px] mt-0.5 ${active ? 'text-purple-100' : 'text-slate-500'}`}>
+                        {opt.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 

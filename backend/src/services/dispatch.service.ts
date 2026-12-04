@@ -132,7 +132,7 @@ export async function handleDriverRejectionWithFallback(orderId: string, rejecti
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
-      branch: true,
+      branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
       items: true,
       driver: { select: { id: true, name: true, phone: true } },
       user: {
@@ -216,10 +216,19 @@ export async function handleDriverRejectionWithFallback(orderId: string, rejecti
         driverPickedUpAt: null,
       },
       include: {
-        branch: true,
+        branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
         items: true,
-        driver: true,
-        user: true,
+        driver: { select: { id: true, name: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            isBlocked: true,
+            restaurantNotes: true,
+            _count: { select: { orders: true } },
+          },
+        },
       },
     });
 

@@ -68,6 +68,7 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
   onRequireAuth,
   orderType,
   paymentConfig,
+  paymentProofMode = 'BEFORE_ORDER',
   paymentMethod,
   setPaymentMethod,
   notes,
@@ -280,25 +281,42 @@ export const CheckoutPaymentAndPromoSection: React.FC<any> = ({
               )}
             </div>
 
-            {/* في حال تفعيل خيار الدفع والتحويل عند استلام الطلب مع الكابتن */}
-            {paymentConfig?.requirePaymentProof === false && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && (
+            {/* في حال تفعيل خيار الدفع والتحويل عند استلام الطلب مع الطيار */}
+            {paymentProofMode === 'WITH_DRIVER' && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && (
               <div className="p-3.5 bg-indigo-50/90 rounded-2xl border border-indigo-200/90 space-y-2 animate-fadeIn">
                 <div className="flex items-center gap-2.5">
                   <span className="p-2 bg-indigo-100 text-indigo-700 rounded-xl text-base shrink-0">🛵</span>
                   <div>
                     <h4 className="text-xs font-black text-indigo-950">
-                      الدفع والتحويل عند استلام الطلب مع الكابتن
+                      الدفع والتحويل عند استلام الطلب مع الطيار
                     </h4>
                     <p className="text-[11px] text-indigo-800 leading-relaxed mt-0.5">
-                      يمكنك نسخ {paymentMethod === 'VODAFONE_CASH' ? 'رقم المحفظة' : 'معرف إنستاباي'} الموضح أعلاه، والتحويل المباشر بمبلغ <strong className="font-mono text-indigo-950 font-black">({total} ج.م)</strong> فور وصول كابتن التوصيل إلى بابك دون الحاجة لرفع إيصال الآن.
+                      يمكنك نسخ {paymentMethod === 'VODAFONE_CASH' ? 'رقم المحفظة' : 'معرف إنستاباي'} الموضح أعلاه، والتحويل المباشر بمبلغ <strong className="font-mono text-indigo-950 font-black">({total} ج.م)</strong> فور وصول الطيار إليك دون الحاجة لرفع إيصال الآن.
                     </p>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* إثبات التحويل الإلزامي في حالة فودافون كاش أو إنستاباي عند إلزام إرفاق الإيصال */}
-            {paymentConfig?.requirePaymentProof !== false && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && (
+            {/* في حال تفعيل خيار إتمام الطلب أولاً ثم رفع الإيصال من شاشة متابعة الطلب */}
+            {paymentProofMode === 'AFTER_ORDER' && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && (
+              <div className="p-3.5 bg-sky-50/90 rounded-2xl border border-sky-200 space-y-2 animate-fadeIn">
+                <div className="flex items-start gap-2.5">
+                  <span className="p-2 bg-sky-100 text-sky-700 rounded-xl text-base shrink-0">🧾</span>
+                  <div>
+                    <h4 className="text-xs font-black text-sky-950">
+                      إتمام الطلب أولاً ثم رفع إيصال التحويل بعد الطلب
+                    </h4>
+                    <p className="text-[11px] text-sky-800 leading-relaxed mt-0.5">
+                      أكّد الطلب الآن بدون رفع إيصال؛ وفور تسجيل الطلب سيظهر لك في شاشة متابعة الطلب خيار التحويل بمبلغ <strong className="font-mono text-sky-950 font-black">({total} ج.م)</strong> ورفع صورة الإيصال ليقوم المطعم بمراجعتها وتأكيدها.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* إثبات التحويل الإلزامي قبل الطلب في حالة فودافون كاش أو إنستاباي */}
+            {paymentProofMode === 'BEFORE_ORDER' && (paymentMethod === 'VODAFONE_CASH' || paymentMethod === 'INSTAPAY') && (
               <div className="p-3.5 bg-amber-50/80 rounded-2xl border border-amber-200 space-y-2.5 animate-fadeIn">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">

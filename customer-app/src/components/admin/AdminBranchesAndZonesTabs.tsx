@@ -392,7 +392,7 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                             `تم نسخ رابط صفحة تطبيق (${branch.name}) بنجاح! 📲\n\nالرابط المباشر:\n${apkLink}\n\nاضغط "موافق" (OK) لفتح صفحة تثبيت وتوليد التطبيق الآن.`
                           );
                           if (openNow) {
-                            window.open(apkLink, '_blank');
+                            window.open(apkLink, '_blank', 'noopener,noreferrer');
                           }
                         }}
                         className="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 rounded-xl text-xs font-bold transition-all border border-sky-200 shadow-2xs active:scale-95"

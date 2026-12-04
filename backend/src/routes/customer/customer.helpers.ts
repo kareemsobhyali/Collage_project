@@ -103,9 +103,10 @@ export async function extractOptionalCustomerUser(
     if (await isTokenRevoked(`user_${decoded.userId}`, decoded.iat)) return null;
     const u = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      select: { id: true, phone: true, name: true },
+      select: { id: true, phone: true, name: true, isBlocked: true },
     });
-    return u || null;
+    if (!u || u.isBlocked) return null;
+    return { id: u.id, phone: u.phone, name: u.name };
   } catch {
     return null;
   }

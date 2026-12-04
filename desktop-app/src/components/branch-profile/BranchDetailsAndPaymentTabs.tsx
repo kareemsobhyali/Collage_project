@@ -100,6 +100,10 @@ export const BranchDetailsAndPaymentTabs: React.FC<any> = ({
   setPhone,
   address,
   setAddress,
+  supportPhone,
+  setSupportPhone,
+  recommenderEnabled,
+  setRecommenderEnabled,
   googleMapsUrl,
   setGoogleMapsUrl,
   deliveryZoneMode,
@@ -136,6 +140,8 @@ export const BranchDetailsAndPaymentTabs: React.FC<any> = ({
   setCardEnabled,
   requirePaymentProof,
   setRequirePaymentProof,
+  paymentProofMode,
+  setPaymentProofMode,
   paymentLoading,
   paymentSuccess,
   paymentError,
@@ -227,6 +233,30 @@ export const BranchDetailsAndPaymentTabs: React.FC<any> = ({
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all font-bold"
                 />
               </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">رقم واتساب الشكاوى والبلاغات الخاص بالفرع</label>
+                <input
+                  type="text"
+                  value={supportPhone || ''}
+                  onChange={e => setSupportPhone?.(e.target.value)}
+                  placeholder="مثال: 01012345678 (اختياري)"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all"
+                />
+              </div>
+
+              <label className="flex items-center justify-between p-3 bg-amber-50/70 rounded-xl border border-amber-200 cursor-pointer">
+                <div>
+                  <span className="font-bold text-xs text-amber-950 block">🎲 تفعيل ميزة &quot;مش عارف تختار؟&quot; للعملاء</span>
+                  <span className="text-[11px] text-amber-800 block mt-0.5">إظهار أو إخفاء زر الترشيح العشوائي في المنيو</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={recommenderEnabled !== false}
+                  onChange={e => setRecommenderEnabled?.(e.target.checked)}
+                  className="w-4 h-4 rounded text-amber-600 cursor-pointer"
+                />
+              </label>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">موقع الفرع بالتحديد (نص العنوان)</label>
@@ -777,55 +807,60 @@ export const BranchDetailsAndPaymentTabs: React.FC<any> = ({
                 </div>
               </div>
 
-              {/* تحصيل المحافظ الإلكترونية وإنستاباي (إلزام إيصال مسبق أم تحويل عند الاستلام) */}
+              {/* تحصيل المحافظ الإلكترونية وإنستاباي (3 أوضاع متكاملة) */}
               {(vodafoneCashEnabled || instapayEnabled) && (
                 <div className="p-4 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/50 to-amber-50/30 space-y-3 shadow-2xs transition-all">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-                        <Receipt className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="font-bold text-xs text-slate-900 block">
-                          طريقة تحصيل المحافظ الإلكترونية وإنستاباي
-                        </span>
-                        <span className="text-[11px] text-slate-600 block leading-tight mt-0.5">
-                          {requirePaymentProof
-                            ? 'إلزام العميل بإرفاق صورة إيصال التحويل ورقم المحفظة مسبقاً أثناء الطلب'
-                            : 'الدفع عند الاستلام مع الطيار (يتم عرض رقم المحفظة/إنستاباي للعميل ويتم التحويل عند وصول الطيار)'}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={requirePaymentProof}
-                      onClick={() => setRequirePaymentProof(!requirePaymentProof)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                        requirePaymentProof ? 'bg-indigo-600' : 'bg-slate-300'
-                      }`}
-                      dir="ltr"
-                      title={requirePaymentProof ? 'تغيير إلى: الدفع عند الاستلام' : 'تغيير إلى: إلزام إرفاق الإيصال'}
-                    >
-                      <span
-                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
-                          requirePaymentProof ? 'translate-x-5' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
+                  <div>
+                    <span className="font-bold text-xs text-slate-900 block">
+                      سياسة تحصيل المحافظ الإلكترونية وإنستاباي
+                    </span>
+                    <span className="text-[11px] text-slate-600 block leading-tight mt-0.5">
+                      اختر متى يرفع العميل صورة إيصال التحويل عند اختيار فودافون كاش أو إنستاباي:
+                    </span>
                   </div>
 
-                  <div className="pt-2 border-t border-indigo-100/80 flex items-center gap-2 text-[11px] flex-wrap">
-                    <span className="font-bold text-slate-700">الحالة المختارة:</span>
-                    {requirePaymentProof ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200">
-                        🔒 إلزامي إرفاق سكرين شوت الإيصال ورقم المحفظة قبل تأكيد الطلب
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        🛵 مسموح بالدفع والتحويل عند وصول كابتن التوصيل للعميل
-                      </span>
-                    )}
+                  <div className="grid grid-cols-1 gap-2">
+                    {[
+                      {
+                        key: 'BEFORE_ORDER' as const,
+                        title: '🔒 إلزام الدفع ورفع الإيصال قبل إتمام الطلب',
+                        desc: 'يُطلب رقم المحفظة/الحساب وصورة الإيصال قبل إرسال الطلب',
+                      },
+                      {
+                        key: 'AFTER_ORDER' as const,
+                        title: '🧾 الطلب أولاً ثم رفع الإيصال بعد الطلب',
+                        desc: 'يتم تأكيد الطلب أولاً ويرفع العميل صورة الإيصال من شاشة متابعة الطلب',
+                      },
+                      {
+                        key: 'WITH_DRIVER' as const,
+                        title: '🛵 الدفع والتحويل عند الاستلام مع الطيار',
+                        desc: 'يُعرض الرقم للعميل للتحويل المباشر عند وصول الطيار بدون رفع إيصال',
+                      },
+                    ].map((opt) => {
+                      const currentMode =
+                        paymentProofMode || (requirePaymentProof ? 'BEFORE_ORDER' : 'WITH_DRIVER');
+                      const active = currentMode === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setPaymentProofMode?.(opt.key);
+                            setRequirePaymentProof(opt.key === 'BEFORE_ORDER');
+                          }}
+                          className={`p-3 rounded-xl border text-right transition-all cursor-pointer ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
+                          }`}
+                        >
+                          <div className="font-black text-xs">{opt.title}</div>
+                          <div className={`text-[10px] mt-0.5 ${active ? 'text-indigo-100' : 'text-slate-500'}`}>
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}

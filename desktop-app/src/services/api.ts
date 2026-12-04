@@ -145,6 +145,10 @@ export const api = {
     name: string;
     phone?: string;
     address?: string;
+    supportPhone?: string;
+    recommenderEnabled?: boolean;
+    receiptHeader?: string;
+    receiptFooter?: string;
     googleMapsUrl?: string;
     deliveryZoneMode?: 'GPS_RADIUS' | 'MANUAL_ZONES';
     spinWheelEnabled?: boolean;
@@ -247,6 +251,7 @@ export const api = {
     instapayHandle?: string;
     cardEnabled?: boolean;
     requirePaymentProof?: boolean;
+    paymentProofMode?: 'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER';
   }) {
     const res = await fetch(`${API_BASE_URL}/branch/payment-methods`, {
       method: 'PUT',

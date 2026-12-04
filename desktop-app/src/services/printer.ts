@@ -6,6 +6,7 @@
 
 import { api } from './api';
 import { getDisplayAddress } from '../utils/address';
+import { getActiveBranchInfo } from '../utils/authStorage';
 import { toast } from '../utils/toast';
 
 export interface DetectedPrinter {
@@ -179,7 +180,7 @@ export const DEFAULT_RECEIPT_CONFIG: ReceiptConfig = {
   itemFontSize: 'NORMAL',
   showItemModifiers: true,
   showSubtotalAndFees: true,
-  customFooterMessage: 'شكراً لطلبكم عبر UniFood • وجبتك لحد عندك 🚀',
+  customFooterMessage: '',
   showDirectWebLink: false,
   feedLinesAfterCut: 2,
   paperWidth: '80mm',
@@ -219,7 +220,20 @@ export const generateReceiptHtml = (
   customConfig?: Partial<ReceiptConfig>
 ): string => {
   const config = { ...getReceiptConfig(), ...(customConfig || {}) };
+  const branchInfo = getActiveBranchInfo();
   const effectivePaperWidth = paperWidth || config.paperWidth || '80mm';
+  const effectiveBranchAddress = order.branchAddress || order.branch?.address || branchInfo?.address || '';
+  const effectiveBranchPhone = order.branchPhone || order.branch?.phone || branchInfo?.phone || '';
+  const effectiveHeaderMessage =
+    config.customHeaderMessage?.trim() ||
+    order.branch?.receiptHeader?.trim() ||
+    branchInfo?.receiptHeader?.trim() ||
+    '';
+  const effectiveFooterMessage =
+    config.customFooterMessage?.trim() ||
+    order.branch?.receiptFooter?.trim() ||
+    branchInfo?.receiptFooter?.trim() ||
+    'شكراً لطلبكم عبر UniFood • وجبتك لحد عندك 🚀';
   const is58 = effectivePaperWidth === '58mm';
 
   // عرض آمن جداً لمنع قص الأرقام والأسعار من الحافة اليسرى لورق الطابعة
@@ -430,11 +444,11 @@ export const generateReceiptHtml = (
         <div class="center">
           ${config.showHeaderLogo ? '<div style="font-size: 11px; font-weight: 900; letter-spacing: 0.5px;">UNIFOOD • منصة طلب وتوصيل الوجبات</div>' : ''}
           <div style="font-size: ${titleSize}; font-weight: 900; margin: 2px 0;">${safeBranchName}</div>
-          ${config.customHeaderMessage?.trim() 
-            ? `<div style="font-size: 11px; font-weight: 800; margin-bottom: 2px;">${escapeHtml(config.customHeaderMessage)}</div>`
+          ${effectiveHeaderMessage
+            ? `<div style="font-size: 11px; font-weight: 800; margin-bottom: 2px;">${escapeHtml(effectiveHeaderMessage)}</div>`
             : '<div style="font-size: 11px; font-weight: 800;">منظومة طلب وتوصيل وجبات المطاعم</div>'}
-          ${(config.showHeaderAddress && order.branchAddress) ? `<div style="font-size: 10px; font-weight: 700;">العنوان: ${escapeHtml(order.branchAddress)}</div>` : ''}
-          ${(config.showHeaderPhone && order.branchPhone) ? `<div style="font-size: 10px; font-weight: 700;">الهاتف: ${escapeHtml(order.branchPhone)}</div>` : ''}
+          ${(config.showHeaderAddress && effectiveBranchAddress) ? `<div style="font-size: 10px; font-weight: 700;">العنوان: ${escapeHtml(effectiveBranchAddress)}</div>` : ''}
+          ${(config.showHeaderPhone && effectiveBranchPhone) ? `<div style="font-size: 10px; font-weight: 700;">الهاتف: ${escapeHtml(effectiveBranchPhone)}</div>` : ''}
           <div class="dashed"></div>
 
           ${config.showOrderNumberBig ? `
@@ -502,10 +516,10 @@ export const generateReceiptHtml = (
 
           ${totalsHtml}
 
-          ${config.customFooterMessage?.trim() ? `
+          ${effectiveFooterMessage ? `
           <div class="dashed"></div>
           <div style="font-size: 11px; font-weight: 800; margin-top: 4px; line-height: 1.4;">
-            ${escapeHtml(config.customFooterMessage)}
+            ${escapeHtml(effectiveFooterMessage)}
           </div>` : ''}
 
           ${config.showDirectWebLink ? `

@@ -210,6 +210,11 @@ router.post("/register", async (req: Request, res: Response) => {
       return;
     }
 
+    if (String(password).length < 6) {
+      res.status(400).json({ error: "كلمة المرور يجب ألا تقل عن 6 أحرف أو أرقام" });
+      return;
+    }
+
     const cleanPhone = String(phone).trim().replace(/\s+/g, "");
     if (!EGYPT_PHONE_REGEX.test(cleanPhone)) {
       res.status(400).json({

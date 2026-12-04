@@ -83,7 +83,12 @@ export function getDealStockInfo(deal: any): { isStockAvailable: boolean; remain
 /**
  * العثور على عرض فلاش نشط حالياً لصنف معين
  */
-export async function findActiveFlashDealForItem(menuItemId: string, now: Date = new Date(), db: any = prisma) {
+export async function findActiveFlashDealForItem(
+  menuItemId: string,
+  now: Date = new Date(),
+  db: any = prisma,
+  branchId?: string | null
+) {
   const deals = await db.flashDeal.findMany({
     where: {
       menuItemId,
@@ -93,6 +98,9 @@ export async function findActiveFlashDealForItem(menuItemId: string, now: Date =
   });
 
   for (const deal of deals) {
+    if (branchId && deal.branchId && deal.branchId !== branchId) {
+      continue;
+    }
     if (isFlashDealCurrentlyActive(deal, now)) {
       return deal;
     }
@@ -119,7 +127,7 @@ export async function recordFlashDealsConsumption(
       if (!item.menuItemId) continue;
       const quantity = Math.max(1, Number(item.quantity) || 1);
 
-      const deal = await findActiveFlashDealForItem(item.menuItemId, now, db);
+      const deal = await findActiveFlashDealForItem(item.menuItemId, now, db, branchId);
 
       if (deal) {
         if (!deal.isUnlimited && deal.maxQuantity != null && deal.maxQuantity > 0) {

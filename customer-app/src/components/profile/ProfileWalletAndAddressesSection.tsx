@@ -60,6 +60,7 @@ const SUPPORT_CATEGORIES = [
 
 export const ProfileWalletAndAddressesSection: React.FC<any> = ({
   user,
+  branch,
   onClose,
   isPointsActive = false,
   name,
@@ -77,6 +78,9 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
   loadingAddresses,
   showAddAddress,
   setShowAddAddress,
+  editingAddressId,
+  handleStartEditAddress,
+  handleCancelEditAddress,
   newTitle,
   setNewTitle,
   newDetails,
@@ -398,7 +402,13 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddAddress(!showAddAddress)}
+                onClick={() => {
+                  if (showAddAddress) {
+                    handleCancelEditAddress?.();
+                  } else {
+                    setShowAddAddress(true);
+                  }
+                }}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-black transition-all active:scale-95 border border-indigo-200/60 shadow-2xs cursor-pointer"
               >
                 <Plus className={`w-3.5 h-3.5 transition-transform ${showAddAddress ? 'rotate-45' : ''}`} />
@@ -406,11 +416,11 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
               </button>
             </div>
 
-            {/* Add Address Form */}
+            {/* Add / Edit Address Form */}
             {showAddAddress && (
               <form onSubmit={handleAddAddress} className="p-4 rounded-3xl bg-indigo-50/50 border border-indigo-200/80 space-y-3 animate-fadeIn shadow-2xs">
                 <div className="text-xs font-bold text-indigo-950 flex items-center gap-1">
-                  <span>إضافة عنوان استلام جديد:</span>
+                  <span>{editingAddressId ? 'تعديل العنوان المحفوظ:' : 'إضافة عنوان استلام جديد:'}</span>
                 </div>
 
                 {/* زر سحب الموقع المباشر وتسميته تلقائياً */}
@@ -500,8 +510,7 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setShowAddAddress(false);
-                      setGpsSuccessMsg(null);
+                      handleCancelEditAddress?.();
                     }}
                     className="px-3.5 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                   >
@@ -512,7 +521,7 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
                     disabled={savingAddress}
                     className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50"
                   >
-                    {savingAddress ? 'جاري الحفظ...' : 'حفظ العنوان'}
+                    {savingAddress ? 'جاري الحفظ...' : editingAddressId ? 'حفظ التعديلات' : 'حفظ العنوان'}
                   </button>
                 </div>
               </form>
@@ -561,14 +570,24 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAddress(addr.id)}
-                      className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-xl transition-all shrink-0 cursor-pointer active:scale-95"
-                      title="حذف العنوان"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditAddress?.(addr)}
+                        className="text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 p-1.5 rounded-xl transition-all cursor-pointer active:scale-95"
+                        title="تعديل العنوان"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAddress(addr.id)}
+                        className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-xl transition-all cursor-pointer active:scale-95"
+                        title="حذف العنوان"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                   );
                 })}
@@ -584,8 +603,14 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
                   <Headphones className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-black text-slate-800">مركز المساعدة والدعم الفني</h4>
-                  <p className="text-[10px] text-slate-500">واجهتك مشكلة أو لديك استفسار؟ فريق الإدارة في خدمتك</p>
+                  <h4 className="text-xs font-black text-slate-800">
+                    {branch?.name ? `مركز البلاغات والشكاوى — ${branch.name}` : 'مركز المساعدة والدعم الفني'}
+                  </h4>
+                  <p className="text-[10px] text-slate-500">
+                    {branch?.name
+                      ? `تواصل مباشرة مع إدارة ${branch.name} لحل أي مشكلة أو متابعة طلبك`
+                      : 'واجهتك مشكلة أو لديك استفسار؟ فريق الإدارة في خدمتك'}
+                  </p>
                 </div>
               </div>
 
@@ -644,7 +669,11 @@ export const ProfileWalletAndAddressesSection: React.FC<any> = ({
               className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 block text-center cursor-pointer"
             >
               <MessageCircle className="w-4 h-4 inline-block ml-1" />
-              <span>محادثة واتساب مباشرة للدعم السريع ({supportWhatsappData.whatsappPhone})</span>
+              <span>
+                {branch?.name
+                  ? `واتساب ${branch.name} المباشر (${supportWhatsappData.whatsappPhone})`
+                  : `محادثة واتساب مباشرة للدعم السريع (${supportWhatsappData.whatsappPhone})`}
+              </span>
             </a>
           </div>
 

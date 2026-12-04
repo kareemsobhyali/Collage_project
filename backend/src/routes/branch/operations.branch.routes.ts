@@ -1,7 +1,7 @@
 import { Router, Response } from "express";
 import bcrypt from "bcryptjs";
 import prisma from "../../prisma.js";
-import { authenticateBranch, authenticateBranchManager, AuthRequest } from "../../middleware/auth.js";
+import { authenticateBranch, authenticateBranchManager, AuthRequest, revokeTokensForPrincipal } from "../../middleware/auth.js";
 import { 
   latestDriverLocations,
   isDriverOnline,
@@ -360,7 +360,8 @@ router.put("/drivers/:id", async (req: AuthRequest, res: Response) => {
     if (name) updateData.name = name.trim();
     if (phone) updateData.phone = phone.trim();
     if (isActive !== undefined) updateData.isActive = Boolean(isActive);
-    if (password && password.trim()) {
+    const hasPasswordChange = Boolean(password && password.trim());
+    if (hasPasswordChange) {
       updateData.password = await bcrypt.hash(password.trim(), 10);
     }
 
@@ -375,6 +376,10 @@ router.put("/drivers/:id", async (req: AuthRequest, res: Response) => {
         isActive: true,
       },
     });
+
+    if (hasPasswordChange || updateData.isActive === false) {
+      await revokeTokensForPrincipal(`driver_${id}`);
+    }
 
     res.json({ success: true, driver: updated });
   } catch (error) {
@@ -702,13 +707,25 @@ router.post("/flash-deals", async (req: AuthRequest, res: Response) => {
       discPercent = Math.round(((origPrice - discPrice) / origPrice) * 100);
     }
 
+    const cleanMenuItemId = menuItemId && String(menuItemId).trim() ? String(menuItemId).trim() : null;
+    if (cleanMenuItemId) {
+      const ownedItem = await prisma.menuItem.findFirst({
+        where: { id: cleanMenuItemId, branchId },
+        select: { id: true },
+      });
+      if (!ownedItem) {
+        res.status(403).json({ error: "الصنف المحدد غير موجود أو لا يتبع هذا المطعم" });
+        return;
+      }
+    }
+
     const deal = await prisma.flashDeal.create({
       data: {
         title: title.trim(),
         subtitle: subtitle ? subtitle.trim() : null,
         dealType: dealType || "COMBO",
         branchId,
-        menuItemId: menuItemId && String(menuItemId).trim() ? String(menuItemId).trim() : null,
+        menuItemId: cleanMenuItemId,
         originalPrice: origPrice,
         discountPrice: discPrice,
         discountPercent: discPercent,
@@ -769,6 +786,19 @@ router.put("/flash-deals/:id", async (req: AuthRequest, res: Response) => {
       displayOrder,
     } = req.body;
 
+    const cleanMenuItemId =
+      menuItemId !== undefined ? (menuItemId ? String(menuItemId).trim() : null) : existing.menuItemId;
+    if (menuItemId !== undefined && cleanMenuItemId) {
+      const ownedItem = await prisma.menuItem.findFirst({
+        where: { id: cleanMenuItemId, branchId },
+        select: { id: true },
+      });
+      if (!ownedItem) {
+        res.status(403).json({ error: "الصنف المحدد غير موجود أو لا يتبع هذا المطعم" });
+        return;
+      }
+    }
+
     const origPrice = originalPrice !== undefined && originalPrice !== "" && !isNaN(Number(originalPrice)) ? Number(originalPrice) : null;
     const discPrice = discountPrice !== undefined && discountPrice !== "" && !isNaN(Number(discountPrice)) ? Number(discountPrice) : null;
     let discPercent = discountPercent !== undefined && discountPercent !== "" && !isNaN(Number(discountPercent)) ? parseInt(discountPercent) : null;
@@ -782,7 +812,7 @@ router.put("/flash-deals/:id", async (req: AuthRequest, res: Response) => {
         title: title ? title.trim() : existing.title,
         subtitle: subtitle !== undefined ? (subtitle ? subtitle.trim() : null) : existing.subtitle,
         dealType: dealType || existing.dealType,
-        menuItemId: menuItemId !== undefined ? (menuItemId ? String(menuItemId).trim() : null) : existing.menuItemId,
+        menuItemId: cleanMenuItemId,
         originalPrice: origPrice !== null ? origPrice : existing.originalPrice,
         discountPrice: discPrice !== null ? discPrice : existing.discountPrice,
         discountPercent: discPercent !== null ? discPercent : existing.discountPercent,

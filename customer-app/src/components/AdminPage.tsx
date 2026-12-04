@@ -739,6 +739,8 @@ export const AdminPage: React.FC = () => {
   const [newSettingsPassword, setNewSettingsPassword] = useState('');
   const [newVerificationMode, setNewVerificationMode] = useState<'INHERIT' | 'ENABLED' | 'DISABLED'>('INHERIT');
   const [newStoreDisplayMode, setNewStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
+  const [newRecommenderEnabled, setNewRecommenderEnabled] = useState(true);
+  const [newSupportPhone, setNewSupportPhone] = useState('');
 
   // Edit Branch Form
   const [editName, setEditName] = useState('');
@@ -749,6 +751,8 @@ export const AdminPage: React.FC = () => {
   const [editSettingsPassword, setEditSettingsPassword] = useState('');
   const [editVerificationMode, setEditVerificationMode] = useState<'INHERIT' | 'ENABLED' | 'DISABLED'>('INHERIT');
   const [editStoreDisplayMode, setEditStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
+  const [editRecommenderEnabled, setEditRecommenderEnabled] = useState(true);
+  const [editSupportPhone, setEditSupportPhone] = useState('');
   const [editCashbackEnabled, setEditCashbackEnabled] = useState(false);
   const [editCashbackPercentage, setEditCashbackPercentage] = useState('5');
   const [editSlug, setEditSlug] = useState('');
@@ -850,6 +854,7 @@ export const AdminPage: React.FC = () => {
   const [instapayHandle, setInstapayHandle] = useState('');
   const [cardEnabled, setCardEnabled] = useState(false);
   const [requirePaymentProof, setRequirePaymentProof] = useState(true);
+  const [paymentProofMode, setPaymentProofMode] = useState<'BEFORE_ORDER' | 'AFTER_ORDER' | 'WITH_DRIVER'>('BEFORE_ORDER');
 
   // Credentials Form
   const [credUsername, setCredUsername] = useState('');
@@ -2991,6 +2996,8 @@ export const AdminPage: React.FC = () => {
               ? false
               : null,
           storeDisplayMode: newStoreDisplayMode,
+          recommenderEnabled: newRecommenderEnabled,
+          supportPhone: newSupportPhone.trim() || null,
         }),
       });
       const data = await res.json();
@@ -3010,6 +3017,8 @@ export const AdminPage: React.FC = () => {
       setNewSettingsPassword('');
       setNewVerificationMode('INHERIT');
       setNewStoreDisplayMode('RESTAURANT');
+      setNewRecommenderEnabled(true);
+      setNewSupportPhone('');
       setShowAddBranchModal(false);
       fetchDashboardData();
     } catch (err: any) {
@@ -3279,6 +3288,8 @@ export const AdminPage: React.FC = () => {
         : 'INHERIT'
     );
     setEditStoreDisplayMode(branch.storeDisplayMode === 'MARKET' ? 'MARKET' : 'RESTAURANT');
+    setEditRecommenderEnabled(branch.recommenderEnabled !== false);
+    setEditSupportPhone(branch.supportPhone || '');
     setEditCashbackEnabled(branch.cashbackEnabled ?? false);
     setEditCashbackPercentage(String(branch.cashbackPercentage ?? 5));
   };
@@ -3324,6 +3335,8 @@ export const AdminPage: React.FC = () => {
               ? false
               : null,
           storeDisplayMode: editStoreDisplayMode,
+          recommenderEnabled: editRecommenderEnabled,
+          supportPhone: editSupportPhone.trim() || null,
           operationalStatus: editOperationalStatus,
           cashbackEnabled: editCashbackEnabled,
           cashbackPercentage: parseFloat(editCashbackPercentage) || 0,
@@ -3371,7 +3384,16 @@ export const AdminPage: React.FC = () => {
     setInstapayEnabled(p?.instapayEnabled ?? false);
     setInstapayHandle(p?.instapayHandle ?? '');
     setCardEnabled(p?.cardEnabled ?? false);
-    setRequirePaymentProof(p?.requirePaymentProof ?? true);
+    const resolvedMode =
+      p?.paymentProofMode === 'AFTER_ORDER' ||
+      p?.paymentProofMode === 'WITH_DRIVER' ||
+      p?.paymentProofMode === 'BEFORE_ORDER'
+        ? p.paymentProofMode
+        : p?.requirePaymentProof === false
+        ? 'WITH_DRIVER'
+        : 'BEFORE_ORDER';
+    setPaymentProofMode(resolvedMode);
+    setRequirePaymentProof(resolvedMode === 'BEFORE_ORDER');
   };
 
   const handleSavePaymentSettings = async (e: React.FormEvent) => {
@@ -3399,7 +3421,8 @@ export const AdminPage: React.FC = () => {
           instapayEnabled,
           instapayHandle: instapayHandle.trim() || null,
           cardEnabled,
-          requirePaymentProof,
+          requirePaymentProof: paymentProofMode === 'BEFORE_ORDER',
+          paymentProofMode,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -4007,6 +4030,10 @@ export const AdminPage: React.FC = () => {
         setNewVerificationMode={setNewVerificationMode}
         newStoreDisplayMode={newStoreDisplayMode}
         setNewStoreDisplayMode={setNewStoreDisplayMode}
+        newRecommenderEnabled={newRecommenderEnabled}
+        setNewRecommenderEnabled={setNewRecommenderEnabled}
+        newSupportPhone={newSupportPhone}
+        setNewSupportPhone={setNewSupportPhone}
         editName={editName}
         setEditName={setEditName}
         editPosUsername={editPosUsername}
@@ -4022,6 +4049,10 @@ export const AdminPage: React.FC = () => {
         setEditVerificationMode={setEditVerificationMode}
         editStoreDisplayMode={editStoreDisplayMode}
         setEditStoreDisplayMode={setEditStoreDisplayMode}
+        editRecommenderEnabled={editRecommenderEnabled}
+        setEditRecommenderEnabled={setEditRecommenderEnabled}
+        editSupportPhone={editSupportPhone}
+        setEditSupportPhone={setEditSupportPhone}
         globalVerificationEnabled={verificationSettings.requireVerificationOnSignup}
         setEditSettingsPassword={setEditSettingsPassword}
         editCashbackEnabled={editCashbackEnabled}
@@ -4097,6 +4128,8 @@ export const AdminPage: React.FC = () => {
         setCardEnabled={setCardEnabled}
         requirePaymentProof={requirePaymentProof}
         setRequirePaymentProof={setRequirePaymentProof}
+        paymentProofMode={paymentProofMode}
+        setPaymentProofMode={setPaymentProofMode}
         credPosUsername={credPosUsername}
         setCredPosUsername={setCredPosUsername}
         credPosPassword={credPosPassword}

@@ -1,6 +1,7 @@
 import { Router, Response } from "express";
+import crypto from "crypto";
 import prisma from "../../prisma.js";
-import { AuthRequest } from "../../middleware/auth.js";
+import { AuthRequest, revokeTokensForPrincipal } from "../../middleware/auth.js";
 import { notifySupportTicketCreated } from "../../sockets/socketManager.js";
 import { getLoyaltySettings } from "../../services/settings.service.js";
 
@@ -52,7 +53,49 @@ router.post("/addresses", async (req: AuthRequest, res: Response) => {
   }
 });
 
-// 9. حذف عنوان
+// 9. تعديل عنوان محفوظ
+router.put("/addresses/:id", async (req: AuthRequest, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const { title, details, isDefault } = req.body;
+    if (!title || !String(title).trim() || !details || !String(details).trim()) {
+      res.status(400).json({ error: "يرجى إدخال اسم وتفاصيل العنوان" });
+      return;
+    }
+
+    const existing = await prisma.userAddress.findFirst({
+      where: { id, userId: req.user!.userId },
+    });
+
+    if (!existing) {
+      res.status(404).json({ error: "العنوان غير موجود أو لا يتبع حسابك" });
+      return;
+    }
+
+    if (isDefault) {
+      await prisma.userAddress.updateMany({
+        where: { userId: req.user!.userId, NOT: { id } },
+        data: { isDefault: false },
+      });
+    }
+
+    const updated = await prisma.userAddress.update({
+      where: { id },
+      data: {
+        title: String(title).trim(),
+        details: String(details).trim(),
+        isDefault: isDefault !== undefined ? Boolean(isDefault) : existing.isDefault,
+      },
+    });
+
+    res.json(updated);
+  } catch (error) {
+    console.error("Update address error:", error);
+    res.status(500).json({ error: "فشل تعديل العنوان المحفوظ" });
+  }
+});
+
+// 9.5 حذف عنوان
 router.delete("/addresses/:id", async (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id as string;
@@ -264,6 +307,8 @@ router.delete("/account", async (req: AuthRequest, res: Response) => {
       });
     }
 
+    await revokeTokensForPrincipal(`user_${userId}`);
+
     res.json({ success: true, message: "تم حذف حسابك وجميع بياناتك وعناوينك بنجاح." });
   } catch (error) {
     console.error("Delete account error:", error);
@@ -271,11 +316,11 @@ router.delete("/account", async (req: AuthRequest, res: Response) => {
   }
 });
 
-// 14. إرسال بلاغ أو تذكرة دعم فني للوحة الإدارة
+// 14. إرسال بلاغ أو تذكرة دعم فني للوحة الإدارة والفرع المعني
 router.post("/support-ticket", async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.userId;
-    const { category, subject, message, orderNumber } = req.body;
+    const { category, subject, message, orderNumber, branchId: requestedBranchId } = req.body;
 
     if (!subject || !subject.trim() || !message || !message.trim()) {
       res.status(400).json({ error: "يرجى كتابة عنوان المشكلة وتفاصيل الرسالة بوضوح" });
@@ -308,7 +353,7 @@ router.post("/support-ticket", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const ticketId = `ticket_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const ticketId = `ticket_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
     const categoryLabels: Record<string, string> = {
       ORDER_ISSUE: "مشكلة في طلب سابق",
       PAYMENT_ISSUE: "مشكلة في الدفع أو المحفظة",
@@ -319,6 +364,20 @@ router.post("/support-ticket", async (req: AuthRequest, res: Response) => {
 
     let branchId: string | undefined = user.branchId || undefined;
     let branchName: string | undefined = user.branch?.name || undefined;
+
+    if (!branchId && typeof requestedBranchId === "string" && requestedBranchId.trim()) {
+      try {
+        const reqBranch = await prisma.branch.findUnique({
+          where: { id: requestedBranchId.trim() },
+          select: { id: true, name: true },
+        });
+        if (reqBranch) {
+          branchId = reqBranch.id;
+          branchName = reqBranch.name;
+        }
+      } catch (_e) {}
+    }
+
     let orderTotal: number | undefined = undefined;
     let orderStatus: string | undefined = undefined;
     let orderCreatedAt: string | undefined = undefined;
@@ -386,7 +445,9 @@ router.post("/support-ticket", async (req: AuthRequest, res: Response) => {
 
     res.json({
       success: true,
-      message: "تم إرسال بلاغك لإدارة المنظومة بنجاح، وسيتم مراجعته والتواصل معك قريباً.",
+      message: branchName
+        ? `تم إرسال بلاغك إلى إدارة ${branchName} بنجاح، وسيتم مراجعته والرد عليك قريباً.`
+        : "تم إرسال بلاغك لإدارة المنظومة بنجاح، وسيتم مراجعته والتواصل معك قريباً.",
       ticket: ticketData,
     });
   } catch (error) {
@@ -395,10 +456,12 @@ router.post("/support-ticket", async (req: AuthRequest, res: Response) => {
   }
 });
 
-// 14.5 استعلام شكاوى وبلاغات العميل الحالية وحالتها اللحظية
+// 14.5 استعلام شكاوى وبلاغات العميل الحالية وحالتها اللحظية (مفلترة بالفرع عند الطلب)
 router.get("/support-tickets", async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.userId;
+    const queryBranchId = typeof req.query.branchId === "string" ? req.query.branchId.trim() : "";
+    const filterBranchId = req.user!.branchId || queryBranchId || "";
 
     const settings = await prisma.systemSetting.findMany({
       where: { key: { startsWith: "support_ticket_" } },
@@ -413,7 +476,13 @@ router.get("/support-tickets", async (req: AuthRequest, res: Response) => {
           return null;
         }
       })
-      .filter((t: any) => t && t.userId === userId);
+      .filter((t: any) => {
+        if (!t || t.userId !== userId) return false;
+        if (filterBranchId) {
+          return t.branchId === filterBranchId;
+        }
+        return true;
+      });
 
     res.json({ success: true, tickets: userTickets });
   } catch (error) {

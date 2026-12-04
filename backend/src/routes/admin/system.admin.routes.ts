@@ -1,7 +1,7 @@
 import { Router, Response } from "express";
 import bcrypt from "bcryptjs";
 import prisma from "../../prisma.js";
-import { requireSuperAdmin, AuthRequest } from "../../middleware/auth.js";
+import { requireSuperAdmin, AuthRequest, revokeTokensForPrincipal } from "../../middleware/auth.js";
 import { 
   getLoyaltySettings, 
   updateLoyaltySettings, 
@@ -178,6 +178,8 @@ router.put("/change-password", async (req: AuthRequest, res: Response) => {
       where: { id: adminId },
       data: { password: hashedPassword },
     });
+
+    await revokeTokensForPrincipal(`user_${adminId}`);
 
     res.json({ success: true, message: "تم تغيير كلمة مرور لوحة الإدارة بنجاح 🔒" });
   } catch (error) {

@@ -144,6 +144,38 @@ function checkUrl(urlStr) {
   });
 }
 
+function isTrustedAppUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'file:') {
+      return true;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol === 'https:' &&
+      (host === 'unifood.store' || host === 'www.unifood.store' || host.endsWith('.unifood.store'))
+    ) {
+      return true;
+    }
+    if (
+      !app.isPackaged &&
+      parsed.protocol === 'http:' &&
+      (host === 'localhost' || host === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedIpcEvent(event) {
+  const senderUrl = event?.senderFrame?.url || '';
+  return isTrustedAppUrl(senderUrl);
+}
+
 async function getRemoteTargetUrl() {
   const GITHUB_CONFIG = 'https://raw.githubusercontent.com/kareemsobhyali/Collage_project/main/server-config.json';
   
@@ -166,7 +198,7 @@ async function getRemoteTargetUrl() {
     }
   });
 
-  if (remoteWebUrl) {
+  if (remoteWebUrl && isTrustedAppUrl(remoteWebUrl)) {
     return remoteWebUrl.replace(/\/+$/, '') + '/branch/';
   }
 
@@ -180,7 +212,7 @@ async function getRemoteTargetUrl() {
     for (const p of localCandidates) {
       if (fs.existsSync(p)) {
         const data = JSON.parse(fs.readFileSync(p, 'utf8'));
-        if (data && data.webUrl) {
+        if (data && data.webUrl && isTrustedAppUrl(data.webUrl)) {
           return data.webUrl.replace(/\/+$/, '') + '/branch/';
         }
       }
@@ -242,6 +274,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
@@ -250,6 +283,11 @@ function createWindow() {
   mainWindow.setFullScreen(true);
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isTrustedAppUrl(url)) {
+      event.preventDefault();
+    }
+  });
 
   // إلغاء القائمة المنبثقة للزر الأيمن للفأرة (Disable right-click context menu)
   mainWindow.webContents.on('context-menu', (e) => {
@@ -264,27 +302,33 @@ function createWindow() {
 }
 
 // 1. إدارة جلسة تسجيل دخول الفرع وحفظها محلياً على الويندوز
-ipcMain.handle('get-saved-session', async () => {
+ipcMain.handle('get-saved-session', async (event) => {
+  if (!isTrustedIpcEvent(event)) return null;
   return readAuthSession();
 });
 
-ipcMain.handle('save-session', async (_event, sessionData) => {
+ipcMain.handle('save-session', async (event, sessionData) => {
+  if (!isTrustedIpcEvent(event)) return false;
   return writeAuthSession(sessionData);
 });
 
-ipcMain.handle('clear-session', async () => {
+ipcMain.handle('clear-session', async (event) => {
+  if (!isTrustedIpcEvent(event)) return false;
   return clearAuthSession();
 });
 
-ipcMain.handle('get-saved-credentials', async () => {
+ipcMain.handle('get-saved-credentials', async (event) => {
+  if (!isTrustedIpcEvent(event)) return null;
   return readSavedCredentials();
 });
 
-ipcMain.handle('save-credentials', async (_event, creds) => {
+ipcMain.handle('save-credentials', async (event, creds) => {
+  if (!isTrustedIpcEvent(event)) return false;
   return writeSavedCredentials(creds);
 });
 
-ipcMain.handle('clear-credentials', async () => {
+ipcMain.handle('clear-credentials', async (event) => {
+  if (!isTrustedIpcEvent(event)) return false;
   return clearSavedCredentials();
 });
 
@@ -337,6 +381,7 @@ ipcMain.handle('print-receipt-silent', async (_event, { html, deviceName, silent
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
+          sandbox: true,
           javascript: false,
         },
       });
@@ -438,6 +483,7 @@ ipcMain.handle('print-receipt-dialog', async (_event, { html }) => {
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
+          sandbox: true,
           javascript: false,
         },
       });

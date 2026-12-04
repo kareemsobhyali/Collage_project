@@ -59,6 +59,7 @@ const SUPPORT_CATEGORIES = [
 
 export const ProfileSupportAndDeleteModals: React.FC<any> = ({
   name,
+  branch,
   showSupportModal,
   setShowSupportModal,
   supportModalTab,
@@ -122,8 +123,14 @@ export const ProfileSupportAndDeleteModals: React.FC<any> = ({
                     <LifeBuoy className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-black text-slate-900">مركز البلاغات والدعم الفني</h4>
-                    <p className="text-[10px] text-slate-500 font-medium">متابعة فورية وحل سريع لجميع مشاكلك</p>
+                    <h4 className="text-sm font-black text-slate-900">
+                      {branch?.name ? `بلاغات وشكاوى ${branch.name}` : 'مركز البلاغات والدعم الفني'}
+                    </h4>
+                    <p className="text-[10px] text-slate-500 font-medium">
+                      {branch?.name
+                        ? `يتم إرسال البلاغ مباشرة إلى إدارة ${branch.name}`
+                        : 'متابعة فورية وحل سريع لجميع مشاكلك'}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -345,7 +352,9 @@ export const ProfileSupportAndDeleteModals: React.FC<any> = ({
                           <span className="text-[9px] font-bold px-1.5 py-0.5 bg-emerald-200 text-emerald-900 rounded-full">واتساب</span>
                         </div>
                         <p className="text-[11px] text-emerald-700 font-medium mt-0.5 leading-snug">
-                          تحدث مع مشرف الدعم لحل المشكلة فوراً على {supportWhatsappData.whatsappPhone}
+                          {branch?.name
+                            ? `تحدث مباشرة مع خدمة عملاء ${branch.name} على ${supportWhatsappData.whatsappPhone}`
+                            : `تحدث مع مشرف الدعم لحل المشكلة فوراً على ${supportWhatsappData.whatsappPhone}`}
                         </p>
                       </div>
                     </div>
@@ -356,7 +365,9 @@ export const ProfileSupportAndDeleteModals: React.FC<any> = ({
 
                   <div className="relative flex items-center justify-center my-0.5">
                     <div className="border-t border-slate-200 w-full" />
-                    <span className="bg-white px-3 text-[10px] font-bold text-slate-400 shrink-0">أو سجّل تذكرة داخل المنظومة</span>
+                    <span className="bg-white px-3 text-[10px] font-bold text-slate-400 shrink-0">
+                      {branch?.name ? `أو سجّل بلاغاً لإدارة ${branch.name}` : 'أو سجّل تذكرة داخل المنظومة'}
+                    </span>
                   </div>
 
                   {supportErrorMsg && (
@@ -683,7 +694,13 @@ export const ProfileSupportAndDeleteModals: React.FC<any> = ({
                     className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/25 active:scale-98 disabled:opacity-50 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>{sendingSupport ? 'جاري الإرسال...' : 'إرسال للإدارة'}</span>
+                    <span>
+                      {sendingSupport
+                        ? 'جاري الإرسال...'
+                        : branch?.name
+                        ? `إرسال إلى ${branch.name}`
+                        : 'إرسال للإدارة'}
+                    </span>
                   </button>
                 </div>
               </form>

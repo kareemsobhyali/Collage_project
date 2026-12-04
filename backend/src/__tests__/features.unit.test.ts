@@ -15,10 +15,11 @@ import {
   parseBranchCoords,
   calcHaversineKm,
 } from "../services/dispatch.service.js";
+import { isPrivateOrReservedIp, validateSafeExternalUrl } from "../utils/safeFetch.js";
 import {
-  isPrivateOrReservedIp,
-  validateSafeExternalUrl,
-} from "../utils/safeFetch.js";
+  normalizePaymentProofMode,
+  resolvePaymentProofMode,
+} from "../services/paymentMode.helpers.js";
 import {
   normalizeCustomerPromoPhone,
   sanitizeIncomingPromoCode,
@@ -653,5 +654,32 @@ describe("11. Order Reorder Safety & Delivery Zone Selection Validation", () => 
       30
     );
     assert.deepEqual(freeDelivRecalc, { deliveryFee: 30, discount: 30, total: 120 });
+  });
+});
+
+describe("12. Electronic Payment Proof Mode Helpers", () => {
+  it("normalizes 3-state payment proof modes and preserves legacy boolean fallback", () => {
+    assert.equal(normalizePaymentProofMode("BEFORE_ORDER", false), "BEFORE_ORDER");
+    assert.equal(normalizePaymentProofMode("after_order", true), "AFTER_ORDER");
+    assert.equal(normalizePaymentProofMode("WITH_DRIVER", true), "WITH_DRIVER");
+    assert.equal(normalizePaymentProofMode(undefined, false), "WITH_DRIVER");
+    assert.equal(normalizePaymentProofMode(undefined, true), "BEFORE_ORDER");
+    assert.equal(normalizePaymentProofMode("UNKNOWN_VALUE", false), "WITH_DRIVER");
+  });
+
+  it("resolves effective branch payment proof mode from paymentConfig records", () => {
+    assert.equal(resolvePaymentProofMode(null), "BEFORE_ORDER");
+    assert.equal(
+      resolvePaymentProofMode({ paymentProofMode: "AFTER_ORDER", requirePaymentProof: false }),
+      "AFTER_ORDER"
+    );
+    assert.equal(
+      resolvePaymentProofMode({ paymentProofMode: null, requirePaymentProof: false }),
+      "WITH_DRIVER"
+    );
+    assert.equal(
+      resolvePaymentProofMode({ paymentProofMode: null, requirePaymentProof: true }),
+      "BEFORE_ORDER"
+    );
   });
 });

@@ -1,6 +1,8 @@
 import { Router, Response } from "express";
+import crypto from "crypto";
 import prisma from "../../prisma.js";
 import { authenticateBranch, AuthRequest } from "../../middleware/auth.js";
+import { clampCancellationCompensation } from "../../utils/security.helpers.js";
 import { 
   notifyOrderStatusChanged, 
   notifyOrderAddonProposed,
@@ -162,7 +164,7 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
       }
 
       if (compensationType === "POINTS" && Number(compensationValue) > 0) {
-        const pts = Math.max(1, Math.round(Number(compensationValue)));
+        const pts = clampCancellationCompensation("POINTS", Number(compensationValue), "", existingOrder.total);
         compensationDetails = {
           type: "POINTS",
           amount: pts,
@@ -170,10 +172,10 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
           message: `تم إضافة ${pts} نقطة ولاء لمحفظتك كتعويض واعتذار من المطعم 🎁`,
         };
       } else if (compensationType === "COUPON" && Number(compensationValue) > 0) {
-        const randSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+        const randSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
         const couponCode = `SORRY-${randSuffix}`;
         const discType = compensationDiscountType === "FIXED" ? "FIXED" : "PERCENT";
-        const val = Math.max(1, Number(compensationValue));
+        const val = clampCancellationCompensation("COUPON", Number(compensationValue), discType, existingOrder.total);
         const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
 
         compensationDetails = {
@@ -214,6 +216,14 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
           } catch (_e) {}
         }
 
+        const claim = await tx.order.updateMany({
+          where: { id, branchId, status: { not: "REJECTED" } },
+          data: updateData,
+        });
+        if (claim.count === 0) {
+          throw new Error("ORDER_ALREADY_REJECTED");
+        }
+
         if (compensationDetails?.type === "POINTS") {
           await tx.user.update({
             where: { id: existingOrder.userId },
@@ -237,14 +247,6 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
               isActive: true,
             },
           });
-        }
-
-        const claim = await tx.order.updateMany({
-          where: { id, branchId, status: { not: "REJECTED" } },
-          data: updateData,
-        });
-        if (claim.count === 0) {
-          throw new Error("ORDER_ALREADY_REJECTED");
         }
 
         await restoreFlashDealsForOrder(id, tx);
@@ -710,7 +712,7 @@ router.get("/orders/:id/return-pin", async (req: AuthRequest, res: Response) => 
       } catch (_e) {}
     }
     if (!pin) {
-      pin = String(Math.floor(1000 + Math.random() * 9000));
+      pin = String(crypto.randomInt(1000, 10000));
       await prisma.systemSetting.upsert({
         where: { key },
         update: { value: JSON.stringify({ pin, createdAt: new Date().toISOString() }) },

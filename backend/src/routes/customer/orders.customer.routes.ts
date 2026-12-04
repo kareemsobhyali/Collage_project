@@ -8,6 +8,7 @@ import {
   isBranchOnline,
 } from "../../sockets/socketManager.js";
 import { getLoyaltySettings } from "../../services/settings.service.js";
+import { resolvePaymentProofMode } from "../../services/paymentMode.helpers.js";
 import { isOrderAcceptedByDriver } from "../../services/driver.service.js";
 import {
   recordFlashDealsConsumption,
@@ -286,7 +287,7 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
         }
       }
 
-      const activeItemDeal = await findActiveFlashDealForItem(dbItem.id, currentTime, prisma);
+      const activeItemDeal = await findActiveFlashDealForItem(dbItem.id, currentTime, prisma, branchId);
 
       let effectiveItemBasePrice = dbItem.basePrice;
       let dealDiscountDiff = 0;
@@ -585,7 +586,8 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
     const total = Math.max(0, preWalletTotal - walletDiscount);
 
     let validatedPaymentSender = paymentSenderPhone ? String(paymentSenderPhone).trim() : null;
-    const requirePaymentProof = (branch.paymentConfig as any)?.requirePaymentProof !== false;
+    const paymentProofMode = resolvePaymentProofMode(branch.paymentConfig as any);
+    const requirePaymentProof = paymentProofMode === "BEFORE_ORDER";
 
     if (paymentProofUrl) {
       const cleanProof = String(paymentProofUrl).trim();
@@ -930,6 +932,98 @@ router.get("/orders/:id", async (req: AuthRequest, res: Response) => {
   }
 });
 
+// 4.5 رفع وتحديث إيصال الدفع الإلكتروني بعد إنشاء الطلب (لوضع AFTER_ORDER)
+router.put("/orders/:id/payment-proof", async (req: AuthRequest, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const userId = req.user!.userId;
+    const { paymentProofUrl, paymentSenderPhone } = req.body;
+
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: { branch: { select: { id: true, name: true } } },
+    });
+
+    if (!order || order.userId !== userId) {
+      res.status(404).json({ error: "الطلب غير موجود" });
+      return;
+    }
+
+    if (order.status === "REJECTED" || order.status === "CANCELLED") {
+      res.status(400).json({ error: "لا يمكن رفع إيصال دفع لطلب ملغي" });
+      return;
+    }
+
+    if (order.paymentMethod !== "VODAFONE_CASH" && order.paymentMethod !== "INSTAPAY") {
+      res.status(400).json({ error: "طريقة الدفع لهذا الطلب لا تتطلب رفع إيصال تحويل إلكتروني" });
+      return;
+    }
+
+    const cleanProof = String(paymentProofUrl || "").trim();
+    const isValidUploadPath = /^\/uploads\/[a-zA-Z0-9._-]+\.(webp|png|jpe?g|gif)$/i.test(cleanProof);
+    if (!cleanProof || !isValidUploadPath) {
+      res.status(400).json({ error: "يرجى رفع صورة إيصال التحويل بشكل صحيح" });
+      return;
+    }
+
+    let cleanSender = String(paymentSenderPhone || "").trim();
+    if (order.paymentMethod === "VODAFONE_CASH") {
+      cleanSender = cleanSender.replace(/\s+/g, "");
+      if (cleanSender.startsWith("+20")) cleanSender = cleanSender.slice(3);
+      else if (cleanSender.startsWith("0020")) cleanSender = cleanSender.slice(4);
+      else if (cleanSender.startsWith("20") && cleanSender.length > 11) cleanSender = cleanSender.slice(2);
+      if (!/^01[0125][0-9]{8}$/.test(cleanSender)) {
+        res.status(400).json({
+          error: "يرجى إدخال رقم محفظة مصري صحيح مكون من 11 رقماً ويبدأ بـ (010, 011, 012, 015)",
+        });
+        return;
+      }
+    } else if (!cleanSender) {
+      res.status(400).json({ error: "يرجى كتابة اسم الحساب أو الرقم المحول منه عبر إنستاباي" });
+      return;
+    }
+
+    const updatedOrder = await prisma.order.update({
+      where: { id },
+      data: {
+        paymentProofUrl: cleanProof,
+        paymentSenderPhone: cleanSender,
+      },
+      include: {
+        items: true,
+        branch: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            address: true,
+            logoUrl: true,
+            paymentConfig: true,
+            spinWheelEnabled: true,
+            spinWheelCouponDays: true,
+            spinWheelPrizes: true,
+            cashbackEnabled: true,
+            cashbackPercentage: true,
+          },
+        },
+        driver: { select: { id: true, name: true, phone: true } },
+      },
+    });
+
+    notifyOrderStatusChanged(
+      id,
+      order.branchId,
+      updatedOrder,
+      updatedOrder.driverId || undefined
+    );
+
+    res.json({ success: true, order: updatedOrder });
+  } catch (error) {
+    console.error("Submit order payment proof error:", error);
+    res.status(500).json({ error: "فشل حفظ إيصال التحويل، يرجى المحاولة مرة أخرى" });
+  }
+});
+
 // 5. سجل طلبات العميل (معزول لكل فرع)
 router.get("/my-orders", async (req: AuthRequest, res: Response) => {
   try {
@@ -978,6 +1072,20 @@ router.get("/my-orders", async (req: AuthRequest, res: Response) => {
   }
 });
 
+const SAFE_ORDER_BRANCH_SELECT = {
+  id: true,
+  name: true,
+  phone: true,
+  address: true,
+  logoUrl: true,
+  paymentConfig: true,
+  spinWheelEnabled: true,
+  spinWheelCouponDays: true,
+  spinWheelPrizes: true,
+  cashbackEnabled: true,
+  cashbackPercentage: true,
+} as const;
+
 // 6. إلغاء الطلب من جهة الطالب (فقط إذا كان ما زال جديداً PENDING)
 router.put("/orders/:id/cancel", async (req: AuthRequest, res: Response) => {
   try {
@@ -986,7 +1094,7 @@ router.put("/orders/:id/cancel", async (req: AuthRequest, res: Response) => {
 
     const order = await prisma.order.findUnique({
       where: { id },
-      include: { branch: true },
+      include: { branch: { select: SAFE_ORDER_BRANCH_SELECT } },
     });
 
     if (!order || order.userId !== userId) {
@@ -1014,7 +1122,7 @@ router.put("/orders/:id/cancel", async (req: AuthRequest, res: Response) => {
 
       const updatedOrder = await tx.order.findUniqueOrThrow({
         where: { id },
-        include: { items: true, branch: true },
+        include: { items: true, branch: { select: SAFE_ORDER_BRANCH_SELECT } },
       });
 
       await restoreFlashDealsForOrder(id, tx);
@@ -1101,7 +1209,7 @@ router.post("/orders/:id/rate", async (req: AuthRequest, res: Response) => {
         rating: numRating,
         review: review ? String(review).trim() : null,
       },
-      include: { items: true, branch: true },
+      include: { items: true, branch: { select: SAFE_ORDER_BRANCH_SELECT } },
     });
 
     res.json({ success: true, order: updated });
@@ -1146,10 +1254,7 @@ router.post("/orders/:id/respond-addon", async (req: AuthRequest, res: Response)
       return;
     }
 
-    const isOwner =
-      order.userId === userId ||
-      (req.user?.phone && order.customerPhone === req.user.phone) ||
-      req.user!.role === "SUPERADMIN";
+    const isOwner = order.userId === userId || req.user!.role === "SUPERADMIN";
 
     if (!isOwner) {
       res.status(403).json({ error: "لا تملك صلاحية الوصول لهذا الطلب" });
@@ -1185,6 +1290,18 @@ router.post("/orders/:id/respond-addon", async (req: AuthRequest, res: Response)
       const newTotal = Number((order.total + addPrice).toFixed(2));
 
       const updatedOrder = await prisma.$transaction(async (tx) => {
+        const claim = await tx.order.updateMany({
+          where: { id, customAddonProposal: order.customAddonProposal },
+          data: {
+            subtotal: newSubtotal,
+            total: newTotal,
+            customAddonProposal: JSON.stringify(proposal),
+          },
+        });
+        if (claim.count === 0) {
+          throw new Error("ADDON_ALREADY_RESPONDED");
+        }
+
         await tx.orderItem.create({
           data: {
             orderId: order.id,
@@ -1196,30 +1313,11 @@ router.post("/orders/:id/respond-addon", async (req: AuthRequest, res: Response)
           },
         });
 
-        return await tx.order.update({
+        return await tx.order.findUniqueOrThrow({
           where: { id },
-          data: {
-            subtotal: newSubtotal,
-            total: newTotal,
-            customAddonProposal: JSON.stringify(proposal),
-          },
           include: {
             items: true,
-            branch: {
-              select: {
-                id: true,
-                name: true,
-                phone: true,
-                address: true,
-                logoUrl: true,
-                paymentConfig: true,
-                spinWheelEnabled: true,
-                spinWheelCouponDays: true,
-                spinWheelPrizes: true,
-                cashbackEnabled: true,
-                cashbackPercentage: true,
-              },
-            },
+            branch: { select: SAFE_ORDER_BRANCH_SELECT },
             driver: { select: { id: true, name: true, phone: true } },
           },
         });
@@ -1231,36 +1329,35 @@ router.post("/orders/:id/respond-addon", async (req: AuthRequest, res: Response)
       proposal.status = "REJECTED";
       proposal.respondedAt = nowIso;
 
-      const updatedOrder = await prisma.order.update({
-        where: { id },
-        data: {
-          customAddonProposal: JSON.stringify(proposal),
-        },
-        include: {
-          items: true,
-          branch: {
-            select: {
-              id: true,
-              name: true,
-              phone: true,
-              address: true,
-              logoUrl: true,
-              paymentConfig: true,
-              spinWheelEnabled: true,
-              spinWheelCouponDays: true,
-              spinWheelPrizes: true,
-              cashbackEnabled: true,
-              cashbackPercentage: true,
-            },
+      const updatedOrder = await prisma.$transaction(async (tx) => {
+        const claim = await tx.order.updateMany({
+          where: { id, customAddonProposal: order.customAddonProposal },
+          data: {
+            customAddonProposal: JSON.stringify(proposal),
           },
-          driver: { select: { id: true, name: true, phone: true } },
-        },
+        });
+        if (claim.count === 0) {
+          throw new Error("ADDON_ALREADY_RESPONDED");
+        }
+
+        return await tx.order.findUniqueOrThrow({
+          where: { id },
+          include: {
+            items: true,
+            branch: { select: SAFE_ORDER_BRANCH_SELECT },
+            driver: { select: { id: true, name: true, phone: true } },
+          },
+        });
       });
 
       notifyOrderStatusChanged(id, order.branchId, updatedOrder, updatedOrder.driverId || undefined);
       res.json({ success: true, accepted: false, order: updatedOrder });
     }
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message === "ADDON_ALREADY_RESPONDED") {
+      res.status(409).json({ error: "تمت الاستجابة لهذا الاقتراح مسبقاً" });
+      return;
+    }
     console.error("Respond addon error:", error);
     res.status(500).json({ error: "فشل تحديث استجابة الإضافة" });
   }
@@ -1279,6 +1376,11 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
 
     if (!order) {
       res.status(404).json({ error: "الطلب غير موجود أو لا يتبع هذا الحساب" });
+      return;
+    }
+
+    if (order.status === "CANCELLED" || order.status === "REJECTED") {
+      res.status(400).json({ error: "لا يمكن تدوير عجلة الحظ لطلب ملغي" });
       return;
     }
 
@@ -1314,11 +1416,11 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
       } catch (_e) {}
     }
 
-    const totalWeight = PRIZES.reduce((sum, p) => sum + Math.max(1, Number(p.weight) || 10), 0);
-    let rand = Math.random() * totalWeight;
+    const totalWeight = PRIZES.reduce((sum, p) => sum + Math.max(1, Math.round(Number(p.weight) || 10)), 0);
+    let rand = crypto.randomInt(0, totalWeight);
     let selectedPrize: any = PRIZES[0];
     for (const p of PRIZES) {
-      const w = Math.max(1, Number(p.weight) || 10);
+      const w = Math.max(1, Math.round(Number(p.weight) || 10));
       if (rand < w) {
         selectedPrize = p;
         break;
@@ -1332,24 +1434,38 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
 
     const prizeType = selectedPrize.type || "COUPON";
     const isPendingDelivery = order.status !== "COMPLETED";
+    const isBetterLuck = prizeType === "BETTER_LUCK";
 
-    if (prizeType === "POINTS") {
-      if (!isPendingDelivery) {
-        const pts = Math.max(1, Number(selectedPrize.value || selectedPrize.amount) || 10);
-        await prisma.user.update({
-          where: { id: userId },
-          data: { loyaltyPoints: { increment: pts } },
-        });
+    const updatedOrder = await prisma.$transaction(async (tx) => {
+      const claim = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          userId,
+          wheelSpun: false,
+          status: { notIn: ["REJECTED", "CANCELLED"] },
+        },
+        data: { wheelSpun: true },
+      });
+      if (claim.count === 0) {
+        throw new Error("WHEEL_ALREADY_SPUN");
       }
-    } else if (prizeType === "COUPON") {
-      const randSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
-      couponCode = `LUCKY-${randSuffix}`;
-      const discountType = selectedPrize.discountType === "FIXED" ? "FIXED" : "PERCENT";
-      const val = Math.max(1, Number(selectedPrize.value || selectedPrize.percent || selectedPrize.amount) || 10);
-      const minOrder = Math.max(0, Number(selectedPrize.minOrder) || 0);
 
-      await prisma.promoCode
-        .create({
+      if (prizeType === "POINTS") {
+        if (!isPendingDelivery) {
+          const pts = Math.max(1, Number(selectedPrize.value || selectedPrize.amount) || 10);
+          await tx.user.update({
+            where: { id: userId },
+            data: { loyaltyPoints: { increment: pts } },
+          });
+        }
+      } else if (prizeType === "COUPON") {
+        const randSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
+        couponCode = `LUCKY-${randSuffix}`;
+        const discountType = selectedPrize.discountType === "FIXED" ? "FIXED" : "PERCENT";
+        const val = Math.max(1, Number(selectedPrize.value || selectedPrize.percent || selectedPrize.amount) || 10);
+        const minOrder = Math.max(0, Number(selectedPrize.minOrder) || 0);
+
+        await tx.promoCode.create({
           data: {
             code: couponCode,
             discountType,
@@ -1365,18 +1481,13 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
             expiresAt,
             isActive: !isPendingDelivery,
           },
-        })
-        .catch((err) => {
-          console.error("Failed to create spin wheel promo code:", err);
-          couponCode = null;
         });
-    } else if (prizeType === "FREE_DELIVERY") {
-      const randSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
-      couponCode = `LUCKY-${randSuffix}`;
-      const deliveryVal = Math.max(0, Number(selectedPrize.value) || Number(order.branch.deliveryFee) || 0);
+      } else if (prizeType === "FREE_DELIVERY") {
+        const randSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
+        couponCode = `LUCKY-${randSuffix}`;
+        const deliveryVal = Math.max(0, Number(selectedPrize.value) || Number(order.branch.deliveryFee) || 0);
 
-      await prisma.promoCode
-        .create({
+        await tx.promoCode.create({
           data: {
             code: couponCode,
             discountType: "FREE_DELIVERY",
@@ -1392,20 +1503,15 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
             expiresAt,
             isActive: !isPendingDelivery,
           },
-        })
-        .catch((err) => {
-          console.error("Failed to create spin wheel promo code:", err);
-          couponCode = null;
         });
-    } else if (prizeType === "FREE_ITEM") {
-      const randSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
-      couponCode = `GIFT-${randSuffix}`;
-      const explicitVal = Number(selectedPrize.value || selectedPrize.amount || 0);
-      const giftDiscountType = explicitVal > 0 ? "FIXED" : "PERCENT";
-      const giftValue = explicitVal > 0 ? explicitVal : Math.min(100, Math.max(10, Number(selectedPrize.percent) || 50));
+      } else if (prizeType === "FREE_ITEM") {
+        const randSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
+        couponCode = `GIFT-${randSuffix}`;
+        const explicitVal = Number(selectedPrize.value || selectedPrize.amount || 0);
+        const giftDiscountType = explicitVal > 0 ? "FIXED" : "PERCENT";
+        const giftValue = explicitVal > 0 ? explicitVal : Math.min(100, Math.max(10, Number(selectedPrize.percent) || 50));
 
-      await prisma.promoCode
-        .create({
+        await tx.promoCode.create({
           data: {
             code: couponCode,
             discountType: giftDiscountType,
@@ -1421,53 +1527,41 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
             expiresAt,
             isActive: !isPendingDelivery,
           },
-        })
-        .catch((err) => {
-          console.error("Failed to create free item gift promo code:", err);
-          couponCode = null;
         });
-    } else if (prizeType === "BETTER_LUCK") {
-      couponCode = null;
-    }
+      } else if (prizeType === "BETTER_LUCK") {
+        couponCode = null;
+      }
 
-    const isBetterLuck = prizeType === "BETTER_LUCK";
-    const prizeData = {
-      ...selectedPrize,
-      couponCode,
-      expiresAt:
-        prizeType === "COUPON" || prizeType === "FREE_DELIVERY" || prizeType === "FREE_ITEM"
-          ? expiresAt.toISOString()
-          : undefined,
-      isPendingDelivery: isBetterLuck ? false : isPendingDelivery,
-      status: isBetterLuck ? "AWARDED" : isPendingDelivery ? "PENDING_DELIVERY" : "AWARDED",
-    };
+      const prizeDataPayload = {
+        ...selectedPrize,
+        couponCode,
+        expiresAt:
+          prizeType === "COUPON" || prizeType === "FREE_DELIVERY" || prizeType === "FREE_ITEM"
+            ? expiresAt.toISOString()
+            : undefined,
+        isPendingDelivery: isBetterLuck ? false : isPendingDelivery,
+        status: isBetterLuck ? "AWARDED" : isPendingDelivery ? "PENDING_DELIVERY" : "AWARDED",
+      };
 
-    const updatedOrder = await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        wheelSpun: true,
-        wheelReward: JSON.stringify(prizeData),
-      },
-      include: {
-        items: true,
-        branch: {
-          select: {
-            id: true,
-            name: true,
-            phone: true,
-            address: true,
-            logoUrl: true,
-            paymentConfig: true,
-            spinWheelEnabled: true,
-            spinWheelCouponDays: true,
-            spinWheelPrizes: true,
-            cashbackEnabled: true,
-            cashbackPercentage: true,
+      return {
+        prizeData: prizeDataPayload,
+        orderRecord: await tx.order.update({
+          where: { id: order.id },
+          data: {
+            wheelSpun: true,
+            wheelReward: JSON.stringify(prizeDataPayload),
           },
-        },
-        driver: { select: { id: true, name: true, phone: true } },
-      },
+          include: {
+            items: true,
+            branch: { select: SAFE_ORDER_BRANCH_SELECT },
+            driver: { select: { id: true, name: true, phone: true } },
+          },
+        }),
+      };
     });
+
+    const prizeData = updatedOrder.prizeData;
+    const finalOrder = updatedOrder.orderRecord;
 
     const updatedUser = await prisma.user.findUnique({
       where: { id: userId },
@@ -1477,7 +1571,7 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
     res.json({
       success: true,
       prize: prizeData,
-      order: updatedOrder,
+      order: finalOrder,
       user: updatedUser,
       message: isBetterLuck
         ? `حظ أوفر في المرات القادمة! نتمنى لك يوماً سعيداً 🍀`
@@ -1485,7 +1579,11 @@ router.post("/orders/:id/spin-wheel", async (req: AuthRequest, res: Response) =>
         ? `مبروك! فزت بـ ${selectedPrize.label} 🎉 (سيتم تفعيلها وإضافتها لحسابك فور استلام واكتمال الطلب بنجاح)`
         : `مبروك! فزت بـ ${selectedPrize.label} 🎉 وتمت إضافتها لحسابك`,
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message === "WHEEL_ALREADY_SPUN") {
+      res.status(400).json({ error: "لقد قمت بتدوير عجلة الحظ لهذا الطلب بالفعل! 🎡" });
+      return;
+    }
     console.error("Spin wheel error:", error);
     res.status(500).json({ error: "فشل تدوير عجلة الحظ" });
   }

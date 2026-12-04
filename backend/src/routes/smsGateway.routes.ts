@@ -74,7 +74,8 @@ router.get("/config", async (req: Request, res: Response) => {
       branchVerificationOverride: verificationPolicy.branchOverride,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "حدث خطأ أثناء جلب إعدادات قنوات التفعيل" });
+    console.error("SMS gateway config error:", error);
+    res.status(500).json({ error: "حدث خطأ أثناء جلب إعدادات قنوات التفعيل" });
   }
 });
 
@@ -101,7 +102,8 @@ router.post("/device/heartbeat", authenticateGatewayDevice, async (req: Request,
       pendingMessages: pending,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل تسجيل نبضة الجهاز" });
+    console.error("SMS gateway heartbeat error:", error);
+    res.status(500).json({ error: "فشل تسجيل نبضة الجهاز" });
   }
 });
 
@@ -116,7 +118,8 @@ router.get("/device/pending", authenticateGatewayDevice, async (req: Request, re
       messages: pending,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل جلب الرسائل المعلقة" });
+    console.error("SMS gateway pending error:", error);
+    res.status(500).json({ error: "فشل جلب الرسائل المعلقة" });
   }
 });
 
@@ -141,7 +144,8 @@ router.post("/device/report", authenticateGatewayDevice, async (req: Request, re
       log: updated,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل تسجيل تقرير الإرسال" });
+    console.error("SMS gateway report error:", error);
+    res.status(500).json({ error: "فشل تسجيل تقرير الإرسال" });
   }
 });
 
@@ -154,7 +158,8 @@ router.get("/admin/overview", requireSuperAdmin, async (_req: Request, res: Resp
       ...data,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل جلب بيانات بوابة الرسائل" });
+    console.error("SMS gateway overview error:", error);
+    res.status(500).json({ error: "فشل جلب بيانات بوابة الرسائل" });
   }
 });
 
@@ -174,7 +179,8 @@ router.post("/admin/settings", requireSuperAdmin, async (req: Request, res: Resp
       message: "تم تحديث إعدادات قنوات التفعيل بنجاح",
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل تحديث الإعدادات" });
+    console.error("SMS gateway update settings error:", error);
+    res.status(500).json({ error: "فشل تحديث الإعدادات" });
   }
 });
 
@@ -191,7 +197,8 @@ router.post("/admin/regenerate-key", requireSuperAdmin, async (req: Request, res
       message: "تم تجديد مفتاح ربط الهاتف بنجاح",
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل تجديد المفتاح" });
+    console.error("SMS gateway regenerate key error:", error);
+    res.status(500).json({ error: "فشل تجديد المفتاح" });
   }
 });
 
@@ -212,7 +219,8 @@ router.post("/admin/test-sms", requireSuperAdmin, async (req: Request, res: Resp
       ...result,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل إرسال الرسالة التجريبية" });
+    console.error("SMS gateway test sms error:", error);
+    res.status(500).json({ error: "فشل إرسال الرسالة التجريبية" });
   }
 });
 
@@ -236,7 +244,8 @@ router.post("/admin/campaign", requireSuperAdmin, async (req: Request, res: Resp
       ...result,
     });
   } catch (error: any) {
-    res.status(400).json({ error: error.message || "فشل إطلاق الحملة التسويقية" });
+    console.error("SMS gateway campaign error:", error);
+    res.status(400).json({ error: "فشل إطلاق الحملة التسويقية" });
   }
 });
 
@@ -272,7 +281,8 @@ router.get("/admin/registered-customer-phones", requireSuperAdmin, async (_req: 
       customers: list,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل استيراد أرقام العملاء" });
+    console.error("SMS gateway registered phones error:", error);
+    res.status(500).json({ error: "فشل استيراد أرقام العملاء" });
   }
 });
 
@@ -286,7 +296,8 @@ router.post("/admin/cancel-pending-marketing", requireSuperAdmin, async (_req: R
       ...result,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "فشل إلغاء الرسائل التسويقية" });
+    console.error("SMS gateway cancel marketing error:", error);
+    res.status(500).json({ error: "فشل إلغاء الرسائل التسويقية" });
   }
 });
 
