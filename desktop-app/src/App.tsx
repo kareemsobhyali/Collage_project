@@ -33,12 +33,12 @@ import { api, syncRemoteServerConfig, getPublicWebUrl } from './services/api';
 import { soundNotifier } from './services/audioAlert';
 import { LoginModal } from './components/LoginModal';
 import { OrdersView } from './components/OrdersView';
-import { MenuManager } from './components/MenuManager';
-import { ModifiersManager } from './components/ModifiersManager';
-import { DriversManager } from './components/DriversManager';
-import { BranchSupportView } from './components/BranchSupportView';
+const MenuManager = React.lazy(() => import('./components/MenuManager').then(m => ({ default: m.MenuManager })));
+const ModifiersManager = React.lazy(() => import('./components/ModifiersManager').then(m => ({ default: m.ModifiersManager })));
+const DriversManager = React.lazy(() => import('./components/DriversManager').then(m => ({ default: m.DriversManager })));
+const BranchSupportView = React.lazy(() => import('./components/BranchSupportView').then(m => ({ default: m.BranchSupportView })));
 import { QuickStockModal } from './components/QuickStockModal';
-import { BranchProfileView } from './components/BranchProfileView';
+const BranchProfileView = React.lazy(() => import('./components/BranchProfileView').then(m => ({ default: m.BranchProfileView })));
 import { BranchStatusModal } from './components/BranchStatusModal';
 import { PrinterSettingsModal } from './components/PrinterSettingsModal';
 import { InstallAppButton } from './components/InstallAppButton';
@@ -1242,52 +1242,56 @@ export function App() {
           />
         )}
 
-        {activeTab === 'MENU' && (
-          <MenuManager
-            categories={categories}
-            modifierGroups={modifierGroups}
-            onRefresh={loadData}
-            branch={branch}
-          />
-        )}
+        {activeTab !== 'ORDERS' && (
+          <React.Suspense fallback={<div className="py-12 text-center text-xs font-bold text-slate-400">جاري تحميل القسم...</div>}>
+            {activeTab === 'MENU' && (
+              <MenuManager
+                categories={categories}
+                modifierGroups={modifierGroups}
+                onRefresh={loadData}
+                branch={branch}
+              />
+            )}
 
-        {activeTab === 'MODIFIERS' && (
-          <ModifiersManager
-            modifierGroups={modifierGroups}
-            categories={categories}
-            onRefresh={loadData}
-          />
-        )}
+            {activeTab === 'MODIFIERS' && (
+              <ModifiersManager
+                modifierGroups={modifierGroups}
+                categories={categories}
+                onRefresh={loadData}
+              />
+            )}
 
-        {activeTab === 'DRIVERS' && (
-          <DriversManager socket={socketRef.current} />
-        )}
+            {activeTab === 'DRIVERS' && (
+              <DriversManager socket={socketRef.current} />
+            )}
 
-        {activeTab === 'SUPPORT' && (
-          <BranchSupportView socket={socketRef.current} branchId={branch?.id} />
-        )}
+            {activeTab === 'SUPPORT' && (
+              <BranchSupportView socket={socketRef.current} branchId={branch?.id} />
+            )}
 
-        {activeTab === 'PROFILE' && (
-          <BranchProfileView 
-            branch={branch}
-            onUpdateBranch={(updated) => {
-              setBranch((prev: any) => {
-                const next = { ...prev, ...updated };
-                if (updated.hasSettingsPassword === undefined && prev?.hasSettingsPassword !== undefined) {
-                  next.hasSettingsPassword = prev.hasSettingsPassword;
-                }
-                try {
-                  updateSavedBranchInfo(next);
-                } catch {}
-                return next;
-              });
-            }}
-            onLockSettings={() => {
-              setIsSettingsUnlocked(false);
-              setActiveTab('ORDERS');
-              toast.info('تم قفل لوحة التحكمات والإعدادات 🔒');
-            }}
-          />
+            {activeTab === 'PROFILE' && (
+              <BranchProfileView 
+                branch={branch}
+                onUpdateBranch={(updated) => {
+                  setBranch((prev: any) => {
+                    const next = { ...prev, ...updated };
+                    if (updated.hasSettingsPassword === undefined && prev?.hasSettingsPassword !== undefined) {
+                      next.hasSettingsPassword = prev.hasSettingsPassword;
+                    }
+                    try {
+                      updateSavedBranchInfo(next);
+                    } catch {}
+                    return next;
+                  });
+                }}
+                onLockSettings={() => {
+                  setIsSettingsUnlocked(false);
+                  setActiveTab('ORDERS');
+                  toast.info('تم قفل لوحة التحكمات والإعدادات 🔒');
+                }}
+              />
+            )}
+          </React.Suspense>
         )}
       </main>
 

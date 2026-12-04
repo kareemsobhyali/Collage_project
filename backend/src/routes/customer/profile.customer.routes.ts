@@ -410,34 +410,34 @@ router.post("/support-ticket", async (req: AuthRequest, res: Response) => {
       } catch (_e) {}
     }
 
-    const ticketData = {
-      id: ticketId,
-      userId: user.id,
-      userName: user.name,
-      userPhone: user.phone,
-      category: category || "GENERAL",
-      categoryLabel: categoryLabels[category] || "استفسار عام",
-      subject: subject.trim(),
-      message: message.trim(),
-      orderNumber: orderNumber ? String(orderNumber).trim() : undefined,
-      orderTotal,
-      orderStatus,
-      orderCreatedAt,
-      branchId,
-      branchName,
-      status: "OPEN",
-      adminNotes: "",
-      branchNotes: "",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    const ticketType = category === "SUGGESTION"
+      ? "SUGGESTION"
+      : category === "TECH_ISSUE"
+        ? "TECHNICAL"
+        : category === "ORDER_ISSUE"
+          ? "ORDER_ISSUE"
+          : "COMPLAINT";
 
-    await prisma.systemSetting.upsert({
-      where: { key: `support_ticket_${ticketId}` },
-      update: { value: JSON.stringify(ticketData) },
-      create: {
-        key: `support_ticket_${ticketId}`,
-        value: JSON.stringify(ticketData),
+    const ticketData = await prisma.supportTicket.create({
+      data: {
+        id: ticketId,
+        type: ticketType,
+        category: category || "GENERAL",
+        categoryLabel: categoryLabels[category] || "استفسار عام",
+        subject: subject.trim(),
+        message: message.trim(),
+        orderNumber: orderNumber ? String(orderNumber).trim() : null,
+        orderTotal: orderTotal ?? null,
+        orderStatus: orderStatus ?? null,
+        orderCreatedAt: orderCreatedAt ? new Date(orderCreatedAt) : null,
+        branchId: branchId || null,
+        branchName: branchName || null,
+        status: "OPEN",
+        adminNotes: "",
+        branchNotes: "",
+        userId: user.id,
+        userName: user.name,
+        userPhone: user.phone,
       },
     });
 
@@ -463,26 +463,13 @@ router.get("/support-tickets", async (req: AuthRequest, res: Response) => {
     const queryBranchId = typeof req.query.branchId === "string" ? req.query.branchId.trim() : "";
     const filterBranchId = req.user!.branchId || queryBranchId || "";
 
-    const settings = await prisma.systemSetting.findMany({
-      where: { key: { startsWith: "support_ticket_" } },
+    const userTickets = await prisma.supportTicket.findMany({
+      where: {
+        userId,
+        ...(filterBranchId ? { branchId: filterBranchId } : {}),
+      },
       orderBy: { createdAt: "desc" },
     });
-
-    const userTickets = settings
-      .map((s) => {
-        try {
-          return JSON.parse(s.value);
-        } catch {
-          return null;
-        }
-      })
-      .filter((t: any) => {
-        if (!t || t.userId !== userId) return false;
-        if (filterBranchId) {
-          return t.branchId === filterBranchId;
-        }
-        return true;
-      });
 
     res.json({ success: true, tickets: userTickets });
   } catch (error) {

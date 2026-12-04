@@ -4,6 +4,7 @@ import { authenticateBranch, AuthRequest } from "../../middleware/auth.js";
 import { notifyBranchMenuChanged, notifyMenuItemAvailabilityChanged } from "../../sockets/socketManager.js";
 import { importBulkMenu } from "../../services/menuImport.service.js";
 import { validateCategoryParentAssignment } from "../../services/menuHierarchy.helpers.js";
+import { normalizeStockQuantity } from "../../services/orderModify.helpers.js";
 
 const router = Router();
 
@@ -312,6 +313,7 @@ router.post("/items", async (req: AuthRequest, res: Response) => {
       sizes,
       modifierGroupIds,
       isDeal,
+      stockQuantity,
     } = req.body;
 
     if (!categoryId || !name || basePrice === undefined) {
@@ -370,6 +372,8 @@ router.post("/items", async (req: AuthRequest, res: Response) => {
           : JSON.stringify(comboItems)
         : null;
 
+    const normalizedStock = normalizeStockQuantity(stockQuantity);
+
     const item = await prisma.menuItem.create({
       data: {
         branchId,
@@ -381,7 +385,8 @@ router.post("/items", async (req: AuthRequest, res: Response) => {
         displayOrder: finalItemOrder,
         comboItems: serializedCombos,
         isDeal: isDeal !== undefined ? Boolean(isDeal) : false,
-        isAvailable: true,
+        stockQuantity: normalizedStock,
+        isAvailable: normalizedStock === 0 ? false : true,
         sizes: sizes && Array.isArray(sizes) && sizes.length > 0 ? {
           create: sizes.map((s: any) => ({
             name: s.name.trim(),
@@ -482,6 +487,15 @@ router.put("/items/bulk-update", async (req: AuthRequest, res: Response) => {
         if (itemData.isAvailable !== undefined) {
           updatePayload.isAvailable = Boolean(itemData.isAvailable);
         }
+        if (itemData.stockQuantity !== undefined) {
+          const normStock = normalizeStockQuantity(itemData.stockQuantity);
+          updatePayload.stockQuantity = normStock;
+          if (normStock === 0) {
+            updatePayload.isAvailable = false;
+          } else if (normStock !== null && normStock > 0 && itemData.isAvailable === undefined && !existing.isAvailable) {
+            updatePayload.isAvailable = true;
+          }
+        }
         if (itemData.categoryId && validCategoryIds.has(String(itemData.categoryId))) {
           updatePayload.categoryId = String(itemData.categoryId);
         }
@@ -523,7 +537,7 @@ router.put("/items/:id", async (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id as string;
     const branchId = req.branch!.branchId;
-    const { categoryId, name, description, basePrice, imageUrl, isAvailable, comboItems, sizes, displayOrder, isDeal } = req.body;
+    const { categoryId, name, description, basePrice, imageUrl, isAvailable, comboItems, sizes, displayOrder, isDeal, stockQuantity } = req.body;
 
     const existing = await prisma.menuItem.findFirst({
       where: { id, branchId },
@@ -581,6 +595,17 @@ router.put("/items/:id", async (req: AuthRequest, res: Response) => {
       }
     }
 
+    let nextStockQuantity: number | null | undefined = undefined;
+    let nextIsAvailable: boolean | undefined = isAvailable !== undefined ? Boolean(isAvailable) : undefined;
+    if (stockQuantity !== undefined) {
+      nextStockQuantity = normalizeStockQuantity(stockQuantity);
+      if (nextStockQuantity === 0) {
+        nextIsAvailable = false;
+      } else if (nextStockQuantity !== null && nextStockQuantity > 0 && isAvailable === undefined && existing.stockQuantity === 0 && !existing.isAvailable) {
+        nextIsAvailable = true;
+      }
+    }
+
     const item = await prisma.menuItem.update({
       where: { id },
       data: {
@@ -591,7 +616,8 @@ router.put("/items/:id", async (req: AuthRequest, res: Response) => {
         imageUrl: imageUrl !== undefined ? imageUrl : undefined,
         displayOrder: displayOrder !== undefined && !isNaN(Number(displayOrder)) ? parseInt(displayOrder, 10) : undefined,
         comboItems: serializedCombos,
-        isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : undefined,
+        isAvailable: nextIsAvailable,
+        stockQuantity: nextStockQuantity,
         isDeal: isDeal !== undefined ? Boolean(isDeal) : undefined,
       },
       include: {

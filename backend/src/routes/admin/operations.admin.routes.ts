@@ -6,7 +6,7 @@ import {
   awardLoyaltyPointsIfCompleted,
   sendOrderCancellationWhatsAppAlert
 } from "../../services/settings.service.js";
-import { notifyUserUpdated, sanitizeOrderForCustomer } from "../../sockets/socketManager.js";
+import { notifyUserUpdated, notifyMenuItemAvailabilityChanged, sanitizeOrderForCustomer } from "../../sockets/socketManager.js";
 import { stripSensitiveOrderFields } from "../../utils/security.helpers.js";
 import { 
   getDriverBranchConfig, 
@@ -14,6 +14,9 @@ import {
   deleteDriverBranchConfig 
 } from "../../services/driver.service.js";
 import { restoreFlashDealsForOrder } from "../../services/flashDeal.service.js";
+import { restoreOrderStock } from "../../services/orderModify.helpers.js";
+import { parsePaginationParams, setPaginationHeaders } from "../../utils/pagination.helpers.js";
+import { computeCommissionAmount } from "../../services/subscription.helpers.js";
 
 const router = Router();
 
@@ -119,13 +122,30 @@ router.get("/stats", async (_req: AuthRequest, res: Response) => {
   }
 });
 
-// جلب كافة طلبات الحرم الجامعي لحظياً للأدمن مع الفلترة
+// جلب كافة طلبات الحرم الجامعي لحظياً للأدمن مع الفلترة والتصفح والبحث
 router.get("/orders", async (req: AuthRequest, res: Response) => {
   try {
-    const { branchId, status, limit } = req.query;
+    const { branchId, status } = req.query;
+    const { paginated, page, limit: pageLimit, skip, search } = parsePaginationParams(req.query as Record<string, any>);
+    const legacyLimit = req.query.limit ? parseInt(String(req.query.limit), 10) : 100;
+
     const whereClause: any = {};
     if (branchId && branchId !== "ALL") whereClause.branchId = String(branchId);
     if (status && status !== "ALL") whereClause.status = String(status);
+    if (search) {
+      const parsedOrderNum = parseInt(search.replace(/^#/, ""), 10);
+      whereClause.OR = [
+        { customerName: { contains: search, mode: "insensitive" } },
+        { customerPhone: { contains: search, mode: "insensitive" } },
+        { addressText: { contains: search, mode: "insensitive" } },
+        ...(!isNaN(parsedOrderNum) ? [{ orderNumber: parsedOrderNum }] : []),
+      ];
+    }
+
+    if (paginated) {
+      const totalCount = await prisma.order.count({ where: whereClause });
+      setPaginationHeaders(res, totalCount, page, pageLimit);
+    }
 
     const orders = await prisma.order.findMany({
       where: whereClause,
@@ -135,7 +155,7 @@ router.get("/orders", async (req: AuthRequest, res: Response) => {
         items: true,
       },
       orderBy: { createdAt: "desc" },
-      take: limit ? parseInt(String(limit)) : 100,
+      ...(paginated ? { skip, take: pageLimit } : { take: Math.min(500, Math.max(1, legacyLimit || 100)) }),
     });
 
     res.json(orders);
@@ -288,6 +308,7 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
     }
 
     let updated;
+    let restoredStockItemIds: string[] = [];
     if (status === "REJECTED" && existingOrder.status !== "REJECTED") {
       updated = await prisma.$transaction(async (tx) => {
         const claim = await tx.order.updateMany({
@@ -304,6 +325,7 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
 
         if (claim.count === 1) {
           await restoreFlashDealsForOrder(id, tx);
+          restoredStockItemIds = await restoreOrderStock(id, tx);
           if (existingOrder.walletDiscount > 0 || (existingOrder.pointsAwarded && existingOrder.pointsEarned > 0)) {
             const targetUser = await tx.user.findUnique({ where: { id: existingOrder.userId } });
             if (targetUser) {
@@ -334,6 +356,14 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
       });
 
       sendOrderCancellationWhatsAppAlert(id, (reason || "إلغاء بواسطة إدارة المنظومة").trim()).catch(() => {});
+      for (const reEnabledItemId of restoredStockItemIds) {
+        notifyMenuItemAvailabilityChanged(existingOrder.branchId, {
+          type: "ITEM",
+          id: reEnabledItemId,
+          isAvailable: true,
+          unavailableUntil: null,
+        });
+      }
     } else {
       updated = await prisma.order.update({
         where: { id },
@@ -362,11 +392,27 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
   }
 });
 
-// جلب قائمة الطلاب والمستخدمين المسجلين
-router.get("/users", async (_req: AuthRequest, res: Response) => {
+// جلب قائمة الطلاب والمستخدمين المسجلين (مع دعم التصفح والبحث اختيارياً)
+router.get("/users", async (req: AuthRequest, res: Response) => {
   try {
+    const { paginated, page, limit, skip, search } = parsePaginationParams(req.query as Record<string, any>);
+    const roleFilter = typeof req.query.role === "string" && req.query.role.trim() ? req.query.role.trim() : "CUSTOMER";
+
+    const whereClause: any = { role: roleFilter };
+    if (search) {
+      whereClause.OR = [
+        { name: { contains: search, mode: "insensitive" } },
+        { phone: { contains: search, mode: "insensitive" } },
+      ];
+    }
+
+    if (paginated) {
+      const totalCount = await prisma.user.count({ where: whereClause });
+      setPaginationHeaders(res, totalCount, page, limit);
+    }
+
     const users = await prisma.user.findMany({
-      where: { role: "CUSTOMER" },
+      where: whereClause,
       select: {
         id: true,
         name: true,
@@ -387,6 +433,7 @@ router.get("/users", async (_req: AuthRequest, res: Response) => {
         },
       },
       orderBy: { createdAt: "desc" },
+      ...(paginated ? { skip, take: limit } : {}),
     });
 
     res.json(users);
@@ -788,7 +835,17 @@ router.get("/finance/report", async (req: AuthRequest, res: Response) => {
         orderBy: { createdAt: "desc" },
       }),
       prisma.branch.findMany({
-        select: { id: true, name: true, openingTime: true, closingTime: true, phone: true, isActive: true },
+        select: {
+          id: true,
+          name: true,
+          openingTime: true,
+          closingTime: true,
+          phone: true,
+          isActive: true,
+          commissionRate: true,
+          subscriptionPlan: true,
+          subscriptionPrice: true,
+        },
       }),
       prisma.deliveryDriver.findMany({
         select: { id: true, name: true, phone: true, username: true, isActive: true },
@@ -837,6 +894,9 @@ router.get("/finance/report", async (req: AuthRequest, res: Response) => {
       const deliveryFees = bCompleted.reduce((acc, o) => acc + (o.deliveryFee || 0), 0);
       const cashSales = bCompleted.filter(o => o.paymentMethod === "CASH").reduce((acc, o) => acc + (o.total || 0), 0);
       const electronicSales = bCompleted.filter(o => o.paymentMethod !== "CASH").reduce((acc, o) => acc + (o.total || 0), 0);
+      const commissionRate = Number((b as any).commissionRate || 0);
+      const platformCommission = computeCommissionAmount(foodNet, commissionRate);
+      const netBranchRevenue = Number(Math.max(0, foodNet - platformCommission).toFixed(2));
 
       return {
         branchId: b.id,
@@ -844,6 +904,11 @@ router.get("/finance/report", async (req: AuthRequest, res: Response) => {
         openingTime: b.openingTime,
         closingTime: b.closingTime,
         phone: b.phone,
+        subscriptionPlan: (b as any).subscriptionPlan || "FREE",
+        subscriptionPrice: Number((b as any).subscriptionPrice || 0),
+        commissionRate,
+        platformCommission,
+        netBranchRevenue,
         totalOrders: bOrders.length,
         completedCount: bCompleted.length,
         rejectedCount: bRejected.length,
@@ -854,6 +919,10 @@ router.get("/finance/report", async (req: AuthRequest, res: Response) => {
         electronicSales,
       };
     }).sort((a, b) => b.grossSales - a.grossSales);
+
+    const totalPlatformCommission = Number(
+      branchBreakdown.reduce((sum, b) => sum + (b.platformCommission || 0), 0).toFixed(2)
+    );
 
     const driversBreakdown = allDrivers.map(d => {
       const dOrders = orders.filter(o => o.driverId === d.id);
@@ -926,6 +995,7 @@ router.get("/finance/report", async (req: AuthRequest, res: Response) => {
         totalDeliveryFees,
         totalDiscounts,
         rejectedLostSales,
+        totalPlatformCommission,
       },
       paymentBreakdown,
       branchBreakdown,
@@ -1031,7 +1101,17 @@ router.get("/finance/export-excel", async (req: AuthRequest, res: Response) => {
         orderBy: { createdAt: "desc" },
       }),
       prisma.branch.findMany({
-        select: { id: true, name: true, openingTime: true, closingTime: true, phone: true, isActive: true },
+        select: {
+          id: true,
+          name: true,
+          openingTime: true,
+          closingTime: true,
+          phone: true,
+          isActive: true,
+          commissionRate: true,
+          subscriptionPlan: true,
+          subscriptionPrice: true,
+        },
       }),
       prisma.deliveryDriver.findMany({
         select: { id: true, name: true, phone: true, username: true, isActive: true },

@@ -1832,6 +1832,53 @@ export const api = {
     return data;
   },
 
+  async modifyBranchOrderItems(
+    orderId: string,
+    payload: {
+      actions: Array<{
+        type: 'REMOVE' | 'UPDATE_QTY' | 'REPLACE';
+        orderItemId: string;
+        quantity?: number;
+        markUnavailable?: boolean;
+        markOriginalUnavailable?: boolean;
+        replacementMenuItemId?: string;
+        replacementSizeName?: string | null;
+      }>;
+      reason?: string;
+    }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/branch/orders/${orderId}/modify-items`, {
+      method: 'PUT',
+      headers: getBranchHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تعديل أصناف الطلب');
+    return data;
+  },
+
+  async renewAdminBranchSubscription(
+    branchId: string,
+    payload: {
+      durationDays?: number;
+      expiresAt?: string | null;
+      subscriptionPlan?: string;
+      subscriptionPrice?: number;
+      commissionRate?: number;
+      reactivate?: boolean;
+      notes?: string;
+    }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/admin/branches/${branchId}/renew-subscription`, {
+      method: 'POST',
+      headers: getAdminHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تجديد اشتراك المتجر');
+    return data;
+  },
+
   async assignBranchDriver(orderId: string, driverId: string | null) {
     const res = await fetch(`${API_BASE_URL}/branch/orders/${orderId}/assign-driver`, {
       method: 'PUT',

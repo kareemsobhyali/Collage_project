@@ -9,6 +9,7 @@ import {
 } from "../../sockets/socketManager.js";
 import { getRestaurantLocationSettings } from "../../services/settings.service.js";
 import { getDriverBranchConfig, canDriverServeBranch, setDriverBranchConfig, deleteDriverBranchConfig } from "../../services/driver.service.js";
+import { parsePaginationParams, setPaginationHeaders } from "../../utils/pagination.helpers.js";
 
 const router = Router();
 
@@ -419,25 +420,10 @@ router.delete("/drivers/:id", async (req: AuthRequest, res: Response) => {
   }
 });
 
-// 30. استعلام شكاوى وبلاغات العملاء الخاصة بهذا الفرع
+// 30. استعلام شكاوى وبلاغات العملاء الخاصة بهذا الفرع (من جدول SupportTicket المستقل)
 router.get("/support-tickets", async (req: AuthRequest, res: Response) => {
   try {
     const branchId = req.branch!.branchId;
-
-    const settings = await prisma.systemSetting.findMany({
-      where: { key: { startsWith: "support_ticket_" } },
-      orderBy: { createdAt: "desc" },
-    });
-
-    const allTickets = settings
-      .map((s) => {
-        try {
-          return JSON.parse(s.value);
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean);
 
     const branchOrders = await prisma.order.findMany({
       where: { branchId },
@@ -458,34 +444,39 @@ router.get("/support-tickets", async (req: AuthRequest, res: Response) => {
       branchOrderIds.set(ord.id, ord);
     }
 
-    const branchTickets = allTickets
-      .filter((ticket: any) => {
-        if (ticket.branchId && ticket.branchId === branchId) {
-          return true;
+    const candidateOrderRefs = Array.from(new Set([
+      ...Array.from(branchOrderNumbers.keys()),
+      ...Array.from(branchOrderNumbers.keys()).map((n) => `#${n}`),
+      ...Array.from(branchOrderIds.keys()),
+    ]));
+
+    const tickets = await prisma.supportTicket.findMany({
+      where: {
+        OR: [
+          { branchId },
+          ...(candidateOrderRefs.length > 0 ? [{ orderNumber: { in: candidateOrderRefs } }] : []),
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const branchTickets = tickets.map((ticket) => {
+      if (ticket.orderNumber) {
+        const cleanNum = String(ticket.orderNumber).replace("#", "").trim();
+        const ord = branchOrderNumbers.get(cleanNum) || branchOrderIds.get(cleanNum);
+        if (ord) {
+          return {
+            ...ticket,
+            branchId,
+            orderTotal: ord.total,
+            orderStatus: ord.status,
+            orderCreatedAt: ord.createdAt,
+            orderItemsSummary: ord.items?.map((it: any) => `${it.quantity}x ${it.itemName}`).join(", ") || undefined,
+          };
         }
-        if (ticket.orderNumber) {
-          const cleanNum = String(ticket.orderNumber).replace('#', '').trim();
-          return branchOrderNumbers.has(cleanNum) || branchOrderIds.has(cleanNum);
-        }
-        return false;
-      })
-      .map((ticket: any) => {
-        if (ticket.orderNumber) {
-          const cleanNum = String(ticket.orderNumber).replace('#', '').trim();
-          const ord = branchOrderNumbers.get(cleanNum) || branchOrderIds.get(cleanNum);
-          if (ord) {
-            return {
-              ...ticket,
-              branchId,
-              orderTotal: ord.total,
-              orderStatus: ord.status,
-              orderCreatedAt: ord.createdAt,
-              orderItemsSummary: ord.items?.map((it: any) => `${it.quantity}x ${it.itemName}`).join(', ') || undefined,
-            };
-          }
-        }
-        return ticket;
-      });
+      }
+      return ticket;
+    });
 
     res.json({ success: true, tickets: branchTickets });
   } catch (error) {
@@ -497,32 +488,30 @@ router.get("/support-tickets", async (req: AuthRequest, res: Response) => {
 // 31. تحديث حالة أو إضافة رد المطعم على الشكوى
 router.put("/support-tickets/:id", async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const branchId = req.branch!.branchId;
     const { status, branchNotes } = req.body;
 
-    const setting = await prisma.systemSetting.findUnique({
-      where: { key: `support_ticket_${id}` },
+    const existingTicket = await prisma.supportTicket.findUnique({
+      where: { id },
     });
 
-    if (!setting) {
+    if (!existingTicket) {
       res.status(404).json({ error: "تذكرة الدعم غير موجودة" });
       return;
     }
 
-    const ticket = JSON.parse(setting.value);
-
-    let belongsToBranch = ticket.branchId === branchId;
-    if (!belongsToBranch && ticket.orderNumber) {
-      const cleanNum = String(ticket.orderNumber).replace('#', '').trim();
+    let belongsToBranch = existingTicket.branchId === branchId;
+    if (!belongsToBranch && existingTicket.orderNumber) {
+      const cleanNum = String(existingTicket.orderNumber).replace("#", "").trim();
       const order = await prisma.order.findFirst({
         where: {
           branchId,
           OR: [
             { orderNumber: parseInt(cleanNum, 10) || -1 },
-            { id: cleanNum }
-          ]
-        }
+            { id: cleanNum },
+          ],
+        },
       });
       if (order) belongsToBranch = true;
     }
@@ -532,14 +521,13 @@ router.put("/support-tickets/:id", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    if (status) ticket.status = status;
-    if (branchNotes !== undefined) ticket.branchNotes = branchNotes;
-    ticket.branchId = branchId;
-    ticket.updatedAt = new Date().toISOString();
-
-    await prisma.systemSetting.update({
-      where: { key: `support_ticket_${id}` },
-      data: { value: JSON.stringify(ticket) },
+    const ticket = await prisma.supportTicket.update({
+      where: { id },
+      data: {
+        ...(status ? { status: String(status) } : {}),
+        ...(branchNotes !== undefined ? { branchNotes: branchNotes !== null ? String(branchNotes) : null } : {}),
+        branchId,
+      },
     });
 
     notifySupportTicketUpdated(ticket);
@@ -595,8 +583,8 @@ router.get("/stats", authenticateBranchManager, async (req: AuthRequest, res: Re
         where: { branchId, status: "COMPLETED", createdAt: { gte: startOfMonth } },
         select: { total: true },
       }),
-      prisma.order.count({ where: { branchId, status: "CANCELLED" } }),
-      prisma.order.count({ where: { branchId, status: { in: ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY"] } } }),
+      prisma.order.count({ where: { branchId, status: { in: ["REJECTED", "CANCELLED"] } } }),
+      prisma.order.count({ where: { branchId, status: { in: ["PENDING", "ACCEPTED", "PREPARING", "READY"] } } }),
       prisma.menuItem.count({ where: { branchId } }),
       prisma.menuCategory.count({ where: { branchId } }),
       prisma.deliveryDriver.count({ where: { branchId, isActive: true } }),
@@ -961,7 +949,7 @@ router.get("/customers", authenticateBranchManager, async (req: AuthRequest, res
       if (o.status === "COMPLETED") {
         c.completedOrders += 1;
         c.totalSpent += (o.total || 0);
-      } else if (o.status === "CANCELLED") {
+      } else if (o.status === "REJECTED" || o.status === "CANCELLED") {
         c.cancelledOrders += 1;
       }
       if (new Date(o.createdAt) > new Date(c.lastOrderDate)) {
@@ -969,7 +957,20 @@ router.get("/customers", authenticateBranchManager, async (req: AuthRequest, res
       }
     }
 
-    const customers = Array.from(customerMap.values()).sort((a, b) => b.totalSpent - a.totalSpent);
+    let customers = Array.from(customerMap.values()).sort((a, b) => b.totalSpent - a.totalSpent);
+    const { paginated, page, limit, skip, search } = parsePaginationParams(req.query as Record<string, any>);
+    if (search) {
+      const q = search.toLowerCase();
+      customers = customers.filter(
+        (c) =>
+          String(c.name || "").toLowerCase().includes(q) ||
+          String(c.phone || "").toLowerCase().includes(q)
+      );
+    }
+    if (paginated) {
+      setPaginationHeaders(res, customers.length, page, limit);
+      customers = customers.slice(skip, skip + limit);
+    }
     res.json({ success: true, customers });
   } catch (error) {
     console.error("Get branch customers error:", error);
@@ -993,18 +994,26 @@ router.get("/reviews", async (req: AuthRequest, res: Response) => {
         createdAt: true,
         total: true,
         items: {
-          select: { name: true, quantity: true },
+          select: { itemName: true, quantity: true },
         },
       },
       orderBy: { createdAt: "desc" },
     });
 
-    const totalReviews = ratedOrders.length;
-    const sumRating = ratedOrders.reduce((sum, r) => sum + (r.rating || 0), 0);
+    const formattedReviews = ratedOrders.map((r) => ({
+      ...r,
+      items: r.items.map((it) => ({
+        ...it,
+        name: it.itemName,
+      })),
+    }));
+
+    const totalReviews = formattedReviews.length;
+    const sumRating = formattedReviews.reduce((sum, r) => sum + (r.rating || 0), 0);
     const averageRating = totalReviews > 0 ? Math.round((sumRating / totalReviews) * 10) / 10 : 5.0;
 
     const ratingDistribution: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-    for (const r of ratedOrders) {
+    for (const r of formattedReviews) {
       if (r.rating && r.rating >= 1 && r.rating <= 5) {
         ratingDistribution[r.rating] = (ratingDistribution[r.rating] || 0) + 1;
       }
@@ -1012,7 +1021,7 @@ router.get("/reviews", async (req: AuthRequest, res: Response) => {
 
     res.json({
       success: true,
-      reviews: ratedOrders,
+      reviews: formattedReviews,
       totalReviews,
       averageRating,
       ratingDistribution,

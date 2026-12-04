@@ -82,7 +82,6 @@ import {
   Megaphone,
   FileUp
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 
 
 import { io } from 'socket.io-client';
@@ -170,6 +169,18 @@ export const AdminBranchModals: React.FC<any> = ({
   setNewRecommenderEnabled,
   newSupportPhone,
   setNewSupportPhone,
+  newSubscriptionPlan,
+  setNewSubscriptionPlan,
+  newSubscriptionPrice,
+  setNewSubscriptionPrice,
+  newCommissionRate,
+  setNewCommissionRate,
+  newSubscriptionExpiresAt,
+  setNewSubscriptionExpiresAt,
+  newSubscriptionAutoSuspend,
+  setNewSubscriptionAutoSuspend,
+  newSubscriptionNotes,
+  setNewSubscriptionNotes,
   editName,
   setEditName,
   editPosUsername,
@@ -189,6 +200,18 @@ export const AdminBranchModals: React.FC<any> = ({
   setEditRecommenderEnabled,
   editSupportPhone,
   setEditSupportPhone,
+  editSubscriptionPlan,
+  setEditSubscriptionPlan,
+  editSubscriptionPrice,
+  setEditSubscriptionPrice,
+  editCommissionRate,
+  setEditCommissionRate,
+  editSubscriptionExpiresAt,
+  setEditSubscriptionExpiresAt,
+  editSubscriptionAutoSuspend,
+  setEditSubscriptionAutoSuspend,
+  editSubscriptionNotes,
+  setEditSubscriptionNotes,
   globalVerificationEnabled,
   setEditSettingsPassword,
   editCashbackEnabled,
@@ -287,6 +310,131 @@ export const AdminBranchModals: React.FC<any> = ({
   handleSaveCredentials,
   handleAdminUnblockCustomer,
 }) => {
+  const renderSubscriptionSection = (opts: {
+    plan: string;
+    setPlan?: (v: string) => void;
+    price: string;
+    setPrice?: (v: string) => void;
+    commissionRate: string;
+    setCommissionRate?: (v: string) => void;
+    expiresAt: string;
+    setExpiresAt?: (v: string) => void;
+    autoSuspend: boolean;
+    setAutoSuspend?: (v: boolean) => void;
+    notes: string;
+    setNotes?: (v: string) => void;
+  }) => {
+    const applyQuickDays = (days: number | null) => {
+      if (days === null) {
+        opts.setExpiresAt?.('');
+        return;
+      }
+      const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+      opts.setExpiresAt?.(d.toISOString().slice(0, 10));
+    };
+    return (
+      <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-2xl space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-black text-purple-950 flex items-center gap-1.5">
+            <Award className="w-4 h-4 text-purple-600 shrink-0" />
+            <span>إدارة الاشتراك والباقة (SaaS Billing)</span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-1">نوع الباقة</label>
+            <select
+              value={opts.plan || 'FREE'}
+              onChange={(e) => opts.setPlan?.(e.target.value)}
+              className="w-full px-2.5 py-2 bg-white border border-purple-200 rounded-xl text-xs font-bold text-slate-900"
+            >
+              <option value="FREE">تجريبي / مجاني</option>
+              <option value="MONTHLY">باقة شهرية</option>
+              <option value="QUARTERLY">باقة ربع سنوية</option>
+              <option value="YEARLY">باقة سنوية</option>
+              <option value="COMMISSION">نظام العمولة</option>
+              <option value="CUSTOM">باقة مخصصة</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-1">سعر الاشتراك (ج.م)</label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              placeholder="0"
+              value={opts.price ?? ''}
+              onChange={(e) => opts.setPrice?.(e.target.value)}
+              className="w-full px-2.5 py-2 bg-white border border-purple-200 rounded-xl text-xs font-mono font-bold text-slate-900"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-1">نسبة العمولة %</label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.5"
+              placeholder="0"
+              value={opts.commissionRate ?? '0'}
+              onChange={(e) => opts.setCommissionRate?.(e.target.value)}
+              className="w-full px-2.5 py-2 bg-white border border-purple-200 rounded-xl text-xs font-mono font-bold text-slate-900"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold text-slate-600 mb-1">
+            تاريخ انتهاء الاشتراك (اتركه فارغاً لحساب مفتوح بدون انتهاء)
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            {[
+              { label: '+30 يوم', days: 30 },
+              { label: '+90 يوم', days: 90 },
+              { label: '+180 يوم', days: 180 },
+              { label: '+365 يوم', days: 365 },
+              { label: 'مفتوح بدون انتهاء', days: null },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => applyQuickDays(preset.days)}
+                className="px-2 py-1 rounded-lg bg-white hover:bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-black cursor-pointer"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="date"
+            value={opts.expiresAt || ''}
+            onChange={(e) => opts.setExpiresAt?.(e.target.value)}
+            className="w-full px-3 py-1.5 bg-white border border-purple-200 rounded-xl text-xs font-mono text-slate-900"
+          />
+        </div>
+
+        <label className="flex items-center justify-between gap-2 text-[11px] font-bold text-purple-950 cursor-pointer pt-1">
+          <span>🔒 تنبيه واتساب قبل 3 أيام وتعليق تلقائي عند انتهاء الباقة</span>
+          <input
+            type="checkbox"
+            checked={opts.autoSuspend !== false}
+            onChange={(e) => opts.setAutoSuspend?.(e.target.checked)}
+            className="w-4 h-4 text-purple-600 rounded"
+          />
+        </label>
+
+        <input
+          type="text"
+          value={opts.notes || ''}
+          onChange={(e) => opts.setNotes?.(e.target.value)}
+          placeholder="ملاحظات الاشتراك / الباقة (اختياري)"
+          className="w-full px-3 py-1.5 bg-white border border-purple-200 rounded-xl text-xs text-slate-900"
+        />
+      </div>
+    );
+  };
+
   return (
     <>
       {/* A. Add Branch Modal */}
@@ -630,6 +778,21 @@ export const AdminBranchModals: React.FC<any> = ({
                   />
                 </div>
               </div>
+
+              {renderSubscriptionSection({
+                plan: newSubscriptionPlan,
+                setPlan: setNewSubscriptionPlan,
+                price: newSubscriptionPrice,
+                setPrice: setNewSubscriptionPrice,
+                commissionRate: newCommissionRate,
+                setCommissionRate: setNewCommissionRate,
+                expiresAt: newSubscriptionExpiresAt,
+                setExpiresAt: setNewSubscriptionExpiresAt,
+                autoSuspend: newSubscriptionAutoSuspend,
+                setAutoSuspend: setNewSubscriptionAutoSuspend,
+                notes: newSubscriptionNotes,
+                setNotes: setNewSubscriptionNotes,
+              })}
 
               {/* إعداد تفعيل حسابات عملاء المتجر لأول مرة */}
               <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2">
@@ -1789,6 +1952,21 @@ export const AdminBranchModals: React.FC<any> = ({
                   />
                 </div>
               </div>
+
+              {renderSubscriptionSection({
+                plan: editSubscriptionPlan,
+                setPlan: setEditSubscriptionPlan,
+                price: editSubscriptionPrice,
+                setPrice: setEditSubscriptionPrice,
+                commissionRate: editCommissionRate,
+                setCommissionRate: setEditCommissionRate,
+                expiresAt: editSubscriptionExpiresAt,
+                setExpiresAt: setEditSubscriptionExpiresAt,
+                autoSuspend: editSubscriptionAutoSuspend,
+                setAutoSuspend: setEditSubscriptionAutoSuspend,
+                notes: editSubscriptionNotes,
+                setNotes: setEditSubscriptionNotes,
+              })}
 
               {/* التحكم المنفصل في تفعيل حسابات العملاء عبر الواتساب لهذا المتجر */}
               <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2.5">

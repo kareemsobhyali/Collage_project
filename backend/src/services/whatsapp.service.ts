@@ -3,6 +3,7 @@ import fs from 'fs';
 import makeWASocket, { 
   DisconnectReason, 
   useMultiFileAuthState, 
+  fetchLatestBaileysVersion,
   WASocket,
   isJidBroadcast
 } from '@whiskeysockets/baileys';
@@ -29,10 +30,14 @@ export interface WhatsAppAccountSession {
   isSyncingFiles: boolean;
   sessionDir: string;
   sessionSyncTimer: NodeJS.Timeout | null;
+  lastError?: string | null;
 }
 
 class WhatsAppService {
   private sessions: Map<string, WhatsAppAccountSession> = new Map();
+  private reconnectAttempts: Map<string, number> = new Map();
+  private reconnectTimers: Map<string, NodeJS.Timeout> = new Map();
+  private cachedWaVersion: { version: [number, number, number]; fetchedAt: number } | null = null;
   private baseSessionDir: string = process.env.WHATSAPP_SESSION_PATH || (
     fs.existsSync('/var/data') ? '/var/data/auth_info_baileys' : path.resolve(process.cwd(), 'auth_info_baileys')
   );
@@ -40,6 +45,31 @@ class WhatsAppService {
 
   constructor() {
     this.ensureDir(this.baseSessionDir);
+  }
+
+  private clearReconnectTimer(accountId: string) {
+    const existing = this.reconnectTimers.get(accountId);
+    if (existing) {
+      clearTimeout(existing);
+      this.reconnectTimers.delete(accountId);
+    }
+  }
+
+  private async getLatestWaVersion(): Promise<[number, number, number] | undefined> {
+    const SIX_HOURS = 6 * 60 * 60 * 1000;
+    if (this.cachedWaVersion && Date.now() - this.cachedWaVersion.fetchedAt < SIX_HOURS) {
+      return this.cachedWaVersion.version;
+    }
+    try {
+      const { version } = await fetchLatestBaileysVersion();
+      if (Array.isArray(version) && version.length === 3) {
+        this.cachedWaVersion = { version, fetchedAt: Date.now() };
+        return version;
+      }
+    } catch (err) {
+      console.warn('[WhatsApp] fetchLatestBaileysVersion fallback:', (err as any)?.message || err);
+    }
+    return undefined;
   }
 
   private ensureDir(dir: string) {
@@ -247,12 +277,15 @@ class WhatsAppService {
 
     if (session.isInitializing) return;
     session.isInitializing = true;
+    this.clearReconnectTimer(accountId);
 
     try {
       await this.restoreAccountSessionFromDb(accountId, sessionDir);
       const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+      const latestVersion = await this.getLatestWaVersion();
 
       const socket = makeWASocket({
+        ...(latestVersion ? { version: latestVersion } : {}),
         auth: state,
         logger: pino({ level: 'silent' }),
         printQRInTerminal: false,
@@ -295,6 +328,7 @@ class WhatsAppService {
 
         if (qr) {
           session.currentRawQr = qr;
+          session.lastError = null;
           try {
             session.currentQrDataUrl = await QRCode.toDataURL(qr, { margin: 2, scale: 6 });
             console.log(`[WhatsApp:${accountId}] QR generated for account: ${account.name}`);
@@ -308,6 +342,9 @@ class WhatsAppService {
           session.currentQrDataUrl = null;
           session.currentRawQr = null;
           session.isInitializing = false;
+          session.lastError = null;
+          this.reconnectAttempts.delete(accountId);
+          this.clearReconnectTimer(accountId);
 
           const rawId = socket.user?.id || '';
           const phone = rawId.split(':')[0] || rawId.split('@')[0] || 'متصل';
@@ -326,23 +363,49 @@ class WhatsAppService {
         } else if (connection === 'close') {
           session.isConnected = false;
           session.isInitializing = false;
+          this.clearReconnectTimer(accountId);
 
           const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
-          const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+          const isLoggedOut = statusCode === DisconnectReason.loggedOut || statusCode === 401;
+          const shouldReconnect = !isLoggedOut;
 
-          console.log(`[WhatsApp:${accountId}] Closed. Status: ${statusCode}. Reconnect: ${shouldReconnect}`);
-
-          if (shouldReconnect) {
-            setTimeout(() => {
-              this.initAccount(account);
-            }, 5000);
-          } else {
-            console.log(`[WhatsApp:${accountId}] Logged out. Resetting session files...`);
+          if (!shouldReconnect) {
+            console.log(`[WhatsApp:${accountId}] Logged out (Status: ${statusCode}). Resetting session files...`);
+            this.reconnectAttempts.delete(accountId);
             this.cleanupAccountSession(accountId);
-            setTimeout(() => {
+            const timer = setTimeout(() => {
+              this.reconnectTimers.delete(accountId);
               this.initAccount(account);
-            }, 3000);
+            }, 4000);
+            this.reconnectTimers.set(accountId, timer);
+            return;
           }
+
+          if (statusCode === 405) {
+            this.cachedWaVersion = null;
+          }
+
+          const attempt = (this.reconnectAttempts.get(accountId) || 0) + 1;
+          this.reconnectAttempts.set(accountId, attempt);
+
+          if (statusCode === 405 && attempt >= 10) {
+            session.lastError = 'تم إيقاف إعادة الاتصال التلقائي بعد تكرار خطأ 405 — يرجى إعادة الربط أو مسح رمز QR من جديد';
+            console.warn(`[WhatsApp:${accountId}] Paused auto-reconnect after ${attempt} consecutive 405 rejections.`);
+            return;
+          }
+
+          const baseDelayMs = statusCode === 405 ? 15000 : 5000;
+          const expDelayMs = Math.min(5 * 60 * 1000, baseDelayMs * Math.pow(2, Math.min(attempt - 1, 6)));
+          const jitterMs = Math.floor(Math.random() * 2000);
+          const delayMs = expDelayMs + jitterMs;
+
+          console.log(`[WhatsApp:${accountId}] Closed. Status: ${statusCode}. Reconnecting in ${Math.round(delayMs / 1000)}s (attempt ${attempt})...`);
+
+          const timer = setTimeout(() => {
+            this.reconnectTimers.delete(accountId);
+            this.initAccount(account);
+          }, delayMs);
+          this.reconnectTimers.set(accountId, timer);
         }
       });
     } catch (err) {
@@ -432,6 +495,7 @@ class WhatsAppService {
         sendCustomerOrders: acc.sendCustomerOrders,
         branchId: acc.branchId,
         branch: acc.branch,
+        lastError: session?.lastError || null,
         createdAt: acc.createdAt,
       };
     });
@@ -520,6 +584,8 @@ class WhatsAppService {
   // فصل جلسة حساب لإعادة مسح الـ QR
   public async disconnect(accountId?: string): Promise<boolean> {
     const targetId = accountId || 'default';
+    this.clearReconnectTimer(targetId);
+    this.reconnectAttempts.delete(targetId);
     const session = this.sessions.get(targetId);
     if (session?.sock) {
       try {
@@ -529,16 +595,23 @@ class WhatsAppService {
     this.cleanupAccountSession(targetId);
     const account = await prisma.whatsAppAccount.findUnique({ where: { id: targetId } });
     if (account && account.isActive) {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        this.reconnectTimers.delete(targetId);
         this.initAccount(account);
       }, 2000);
+      this.reconnectTimers.set(targetId, timer);
     }
     return true;
   }
 
   // إعادة توليد رمز QR لحساب معين
   public async refreshQr(accountId: string) {
+    this.clearReconnectTimer(accountId);
+    this.reconnectAttempts.delete(accountId);
     const session = this.sessions.get(accountId);
+    if (session) {
+      session.lastError = null;
+    }
     if (session?.sock) {
       try { await session.sock.end(undefined); } catch (_e) {}
     }
@@ -551,6 +624,8 @@ class WhatsAppService {
 
   // حذف حساب نهائياً
   public async deleteAccount(accountId: string) {
+    this.clearReconnectTimer(accountId);
+    this.reconnectAttempts.delete(accountId);
     const session = this.sessions.get(accountId);
     if (session?.sock) {
       try { await session.sock.logout(); } catch (_e) {}

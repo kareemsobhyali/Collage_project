@@ -533,23 +533,19 @@ router.post("/seed-divado", async (_req: AuthRequest, res: Response) => {
   }
 });
 
-// جلب جميع بلاغات وتذاكر الدعم الفني الواردة من الطلاب
-router.get("/support-tickets", async (_req: AuthRequest, res: Response) => {
+// جلب جميع بلاغات وتذاكر الدعم الفني الواردة من الطلاب (من جدول SupportTicket المستقل)
+router.get("/support-tickets", async (req: AuthRequest, res: Response) => {
   try {
-    const settings = await prisma.systemSetting.findMany({
-      where: { key: { startsWith: "support_ticket_" } },
+    const branchIdFilter = typeof req.query.branchId === "string" && req.query.branchId.trim() ? req.query.branchId.trim() : undefined;
+    const statusFilter = typeof req.query.status === "string" && req.query.status.trim() ? req.query.status.trim() : undefined;
+
+    const tickets = await prisma.supportTicket.findMany({
+      where: {
+        ...(branchIdFilter ? { branchId: branchIdFilter } : {}),
+        ...(statusFilter ? { status: statusFilter } : {}),
+      },
       orderBy: { createdAt: "desc" },
     });
-
-    const tickets = settings
-      .map((s) => {
-        try {
-          return JSON.parse(s.value);
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean);
 
     res.json({ success: true, tickets });
   } catch (error) {
@@ -561,26 +557,24 @@ router.get("/support-tickets", async (_req: AuthRequest, res: Response) => {
 // تحديث حالة تذكرة دعم فني أو تسجيل ملاحظات إدارية
 router.put("/support-tickets/:id", async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const { status, adminNotes } = req.body;
 
-    const setting = await prisma.systemSetting.findUnique({
-      where: { key: `support_ticket_${id}` },
+    const existing = await prisma.supportTicket.findUnique({
+      where: { id },
     });
 
-    if (!setting) {
+    if (!existing) {
       res.status(404).json({ error: "تذكرة الدعم غير موجودة" });
       return;
     }
 
-    const ticket = JSON.parse(setting.value);
-    if (status) ticket.status = status;
-    if (adminNotes !== undefined) ticket.adminNotes = adminNotes;
-    ticket.updatedAt = new Date().toISOString();
-
-    await prisma.systemSetting.update({
-      where: { key: `support_ticket_${id}` },
-      data: { value: JSON.stringify(ticket) },
+    const ticket = await prisma.supportTicket.update({
+      where: { id },
+      data: {
+        ...(status ? { status: String(status) } : {}),
+        ...(adminNotes !== undefined ? { adminNotes: adminNotes !== null ? String(adminNotes) : null } : {}),
+      },
     });
 
     notifySupportTicketUpdated(ticket);
@@ -595,12 +589,12 @@ router.put("/support-tickets/:id", async (req: AuthRequest, res: Response) => {
 // حذف تذكرة دعم فني
 router.delete("/support-tickets/:id", async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    await prisma.systemSetting.deleteMany({
-      where: { key: `support_ticket_${id}` },
+    const id = String(req.params.id);
+    await prisma.supportTicket.deleteMany({
+      where: { id },
     });
 
-    notifySupportTicketDeleted(String(id));
+    notifySupportTicketDeleted(id);
 
     res.json({ success: true, message: "تم حذف التذكرة بنجاح" });
   } catch (error) {

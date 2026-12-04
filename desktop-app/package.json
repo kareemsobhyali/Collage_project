@@ -18,12 +18,12 @@
   },
   "dependencies": {
     "@types/leaflet": "^1.9.22",
+    "exceljs": "^4.4.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.55.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "socket.io-client": "^4.8.4",
-    "xlsx": "^0.18.5"
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
@@ -56,7 +56,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "public/icon-512.png"

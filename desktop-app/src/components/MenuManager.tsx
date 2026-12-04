@@ -229,6 +229,7 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
   >([]);
   const [selectedModifierGroupIds, setSelectedModifierGroupIds] = useState<string[]>([]);
   const [itemIsDeal, setItemIsDeal] = useState(false);
+  const [itemStockQuantity, setItemStockQuantity] = useState('');
 
   // فتح نافذة إضافة صنف
   const handleOpenAddItem = () => {
@@ -245,6 +246,7 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
     setItemCombos([]);
     setSelectedModifierGroupIds([]);
     setItemIsDeal(false);
+    setItemStockQuantity('');
     setShowItemModal(true);
   };
 
@@ -284,6 +286,11 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
     const linkedIds = item.modifierGroupLinks ? item.modifierGroupLinks.map((link: any) => link.groupId) : [];
     setSelectedModifierGroupIds(linkedIds);
     setItemIsDeal(Boolean(item.isDeal));
+    setItemStockQuantity(
+      item.stockQuantity !== null && item.stockQuantity !== undefined
+        ? String(item.stockQuantity)
+        : ''
+    );
     setShowItemModal(true);
   };
 
@@ -527,6 +534,14 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
         })),
         modifierGroupIds: selectedModifierGroupIds,
         isDeal: itemIsDeal,
+        ...(branch?.storeDisplayMode === 'MARKET'
+          ? {
+              stockQuantity:
+                itemStockQuantity.trim() === ''
+                  ? null
+                  : Math.max(0, Math.floor(Number(itemStockQuantity) || 0)),
+            }
+          : {}),
       };
 
       if (editingItem) {
@@ -979,8 +994,25 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
                             </span>
                           </div>
                           <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">{item.description}</p>
-                          <div className="text-sm font-black text-indigo-700 mt-1">
-                            {item.basePrice} ج.م
+                          <div className="flex items-center gap-2 flex-wrap mt-1">
+                            <span className="text-sm font-black text-indigo-700">
+                              {item.basePrice} ج.م
+                            </span>
+                            {branch?.storeDisplayMode === 'MARKET' &&
+                              item.stockQuantity !== null &&
+                              item.stockQuantity !== undefined && (
+                                <span
+                                  className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                                    item.stockQuantity <= 0
+                                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                      : item.stockQuantity <= 5
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                  }`}
+                                >
+                                  {item.stockQuantity <= 0 ? 'نفدت الكمية' : `المتاح: ${item.stockQuantity}`}
+                                </span>
+                              )}
                           </div>
                         </div>
                       </div>
@@ -1377,6 +1409,26 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
                 </div>
               </div>
 
+              {branch?.storeDisplayMode === 'MARKET' && (
+                <div className="p-3 bg-cyan-50/70 border border-cyan-200 rounded-xl space-y-1">
+                  <label className="block text-xs font-black text-cyan-900">
+                    الكمية المتاحة في المخزون (وضع السوبر ماركت)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="اتركه فارغاً لمخزون غير محدود"
+                    value={itemStockQuantity}
+                    onChange={e => setItemStockQuantity(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                  />
+                  <p className="text-[10px] text-cyan-700 font-bold">
+                    يُخصم تلقائياً عند الطلب وعند 0 يصبح غير متوفر ويُستعاد عند الإلغاء.
+                  </p>
+                </div>
+              )}
+
               {/* Sizes Section */}
               <div className="border border-slate-200 p-3 rounded-xl bg-slate-50">
                 <div className="flex items-center justify-between mb-2">
@@ -1640,6 +1692,7 @@ export const MenuManager: React.FC<MenuManagerProps> = ({ categories, modifierGr
       <BulkItemEditorModal
         isOpen={showBulkEditorModal}
         categories={categories}
+        isMarketMode={branch?.storeDisplayMode === 'MARKET'}
         onClose={() => setShowBulkEditorModal(false)}
         onSuccess={() => {
           setShowBulkEditorModal(false);

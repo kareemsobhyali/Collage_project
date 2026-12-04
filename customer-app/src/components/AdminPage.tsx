@@ -82,7 +82,7 @@ import {
   Megaphone,
   FileUp
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { readWorkbookSheets } from '../utils/menuExcelParser';
 
 
 import { io } from 'socket.io-client';
@@ -95,15 +95,15 @@ import { BulkMenuImportModal } from './BulkMenuImportModal';
 import { AdminMenuReorderModal } from './AdminMenuReorderModal';
 import { AdminTopBarAndTabs } from './admin/AdminTopBarAndTabs';
 import { AdminLoginView } from './admin/AdminLoginView';
-import { AdminBranchesAndZonesTabs } from './admin/AdminBranchesAndZonesTabs';
-import { AdminOrdersAndFinanceTabs } from './admin/AdminOrdersAndFinanceTabs';
-import { AdminReviewsAndOperationsTabs } from './admin/AdminReviewsAndOperationsTabs';
-import { AdminCommsTabs } from './admin/AdminCommsTabs';
-import { AdminSettingsAndSupportTabs } from './admin/AdminSettingsAndSupportTabs';
+const AdminBranchesAndZonesTabs = React.lazy(() => import('./admin/AdminBranchesAndZonesTabs').then(m => ({ default: m.AdminBranchesAndZonesTabs })));
+const AdminOrdersAndFinanceTabs = React.lazy(() => import('./admin/AdminOrdersAndFinanceTabs').then(m => ({ default: m.AdminOrdersAndFinanceTabs })));
+const AdminReviewsAndOperationsTabs = React.lazy(() => import('./admin/AdminReviewsAndOperationsTabs').then(m => ({ default: m.AdminReviewsAndOperationsTabs })));
+const AdminCommsTabs = React.lazy(() => import('./admin/AdminCommsTabs').then(m => ({ default: m.AdminCommsTabs })));
+const AdminSettingsAndSupportTabs = React.lazy(() => import('./admin/AdminSettingsAndSupportTabs').then(m => ({ default: m.AdminSettingsAndSupportTabs })));
 import { AdminMobileNav } from './admin/AdminMobileNav';
-import { AdminBranchModals } from './admin/AdminBranchModals';
-import { AdminOrderAndMarketingModals } from './admin/AdminOrderAndMarketingModals';
-import { AdminSystemAndUtilityModals } from './admin/AdminSystemAndUtilityModals';
+const AdminBranchModals = React.lazy(() => import('./admin/AdminBranchModals').then(m => ({ default: m.AdminBranchModals })));
+const AdminOrderAndMarketingModals = React.lazy(() => import('./admin/AdminOrderAndMarketingModals').then(m => ({ default: m.AdminOrderAndMarketingModals })));
+const AdminSystemAndUtilityModals = React.lazy(() => import('./admin/AdminSystemAndUtilityModals').then(m => ({ default: m.AdminSystemAndUtilityModals })));
 const QUICK_ADMIN_CANCEL_REASONS = [
   'المطعم مغلق حالياً',
   'نفاد الكمية في المطعم',
@@ -741,6 +741,12 @@ export const AdminPage: React.FC = () => {
   const [newStoreDisplayMode, setNewStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
   const [newRecommenderEnabled, setNewRecommenderEnabled] = useState(true);
   const [newSupportPhone, setNewSupportPhone] = useState('');
+  const [newSubscriptionPlan, setNewSubscriptionPlan] = useState('MONTHLY');
+  const [newSubscriptionPrice, setNewSubscriptionPrice] = useState('');
+  const [newCommissionRate, setNewCommissionRate] = useState('0');
+  const [newSubscriptionExpiresAt, setNewSubscriptionExpiresAt] = useState('');
+  const [newSubscriptionAutoSuspend, setNewSubscriptionAutoSuspend] = useState(true);
+  const [newSubscriptionNotes, setNewSubscriptionNotes] = useState('');
 
   // Edit Branch Form
   const [editName, setEditName] = useState('');
@@ -753,6 +759,12 @@ export const AdminPage: React.FC = () => {
   const [editStoreDisplayMode, setEditStoreDisplayMode] = useState<'RESTAURANT' | 'MARKET'>('RESTAURANT');
   const [editRecommenderEnabled, setEditRecommenderEnabled] = useState(true);
   const [editSupportPhone, setEditSupportPhone] = useState('');
+  const [editSubscriptionPlan, setEditSubscriptionPlan] = useState('FREE');
+  const [editSubscriptionPrice, setEditSubscriptionPrice] = useState('');
+  const [editCommissionRate, setEditCommissionRate] = useState('0');
+  const [editSubscriptionExpiresAt, setEditSubscriptionExpiresAt] = useState('');
+  const [editSubscriptionAutoSuspend, setEditSubscriptionAutoSuspend] = useState(true);
+  const [editSubscriptionNotes, setEditSubscriptionNotes] = useState('');
   const [editCashbackEnabled, setEditCashbackEnabled] = useState(false);
   const [editCashbackPercentage, setEditCashbackPercentage] = useState('5');
   const [editSlug, setEditSlug] = useState('');
@@ -1526,12 +1538,10 @@ export const AdminPage: React.FC = () => {
     try {
       setUploadedExcelName(file.name);
       const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      
+      const sheets = await readWorkbookSheets(buffer, file.name);
+
       const allTextValues: string[] = [];
-      for (const sheetName of workbook.SheetNames) {
-        const worksheet = workbook.Sheets[sheetName];
-        const rows: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+      for (const rows of sheets) {
         for (const row of rows) {
           if (Array.isArray(row)) {
             for (const cell of row) {
@@ -2998,6 +3008,12 @@ export const AdminPage: React.FC = () => {
           storeDisplayMode: newStoreDisplayMode,
           recommenderEnabled: newRecommenderEnabled,
           supportPhone: newSupportPhone.trim() || null,
+          subscriptionPlan: newSubscriptionPlan,
+          subscriptionPrice: newSubscriptionPrice !== '' ? parseFloat(newSubscriptionPrice) || 0 : 0,
+          commissionRate: newCommissionRate !== '' ? parseFloat(newCommissionRate) || 0 : 0,
+          subscriptionExpiresAt: newSubscriptionExpiresAt.trim() || null,
+          subscriptionAutoSuspend: newSubscriptionAutoSuspend,
+          subscriptionNotes: newSubscriptionNotes.trim() || null,
         }),
       });
       const data = await res.json();
@@ -3019,6 +3035,12 @@ export const AdminPage: React.FC = () => {
       setNewStoreDisplayMode('RESTAURANT');
       setNewRecommenderEnabled(true);
       setNewSupportPhone('');
+      setNewSubscriptionPlan('MONTHLY');
+      setNewSubscriptionPrice('');
+      setNewCommissionRate('0');
+      setNewSubscriptionExpiresAt('');
+      setNewSubscriptionAutoSuspend(true);
+      setNewSubscriptionNotes('');
       setShowAddBranchModal(false);
       fetchDashboardData();
     } catch (err: any) {
@@ -3290,6 +3312,24 @@ export const AdminPage: React.FC = () => {
     setEditStoreDisplayMode(branch.storeDisplayMode === 'MARKET' ? 'MARKET' : 'RESTAURANT');
     setEditRecommenderEnabled(branch.recommenderEnabled !== false);
     setEditSupportPhone(branch.supportPhone || '');
+    setEditSubscriptionPlan(branch.subscriptionPlan || 'FREE');
+    setEditSubscriptionPrice(
+      branch.subscriptionPrice !== undefined && branch.subscriptionPrice !== null
+        ? String(branch.subscriptionPrice)
+        : ''
+    );
+    setEditCommissionRate(
+      branch.commissionRate !== undefined && branch.commissionRate !== null
+        ? String(branch.commissionRate)
+        : '0'
+    );
+    setEditSubscriptionExpiresAt(
+      branch.subscriptionExpiresAt
+        ? new Date(branch.subscriptionExpiresAt).toISOString().slice(0, 10)
+        : ''
+    );
+    setEditSubscriptionAutoSuspend(branch.subscriptionAutoSuspend !== false);
+    setEditSubscriptionNotes(branch.subscriptionNotes || '');
     setEditCashbackEnabled(branch.cashbackEnabled ?? false);
     setEditCashbackPercentage(String(branch.cashbackPercentage ?? 5));
   };
@@ -3337,6 +3377,12 @@ export const AdminPage: React.FC = () => {
           storeDisplayMode: editStoreDisplayMode,
           recommenderEnabled: editRecommenderEnabled,
           supportPhone: editSupportPhone.trim() || null,
+          subscriptionPlan: editSubscriptionPlan,
+          subscriptionPrice: editSubscriptionPrice !== '' ? parseFloat(editSubscriptionPrice) || 0 : 0,
+          commissionRate: editCommissionRate !== '' ? parseFloat(editCommissionRate) || 0 : 0,
+          subscriptionExpiresAt: editSubscriptionExpiresAt.trim() || null,
+          subscriptionAutoSuspend: editSubscriptionAutoSuspend,
+          subscriptionNotes: editSubscriptionNotes.trim() || null,
           operationalStatus: editOperationalStatus,
           cashbackEnabled: editCashbackEnabled,
           cashbackPercentage: parseFloat(editCashbackPercentage) || 0,
@@ -3670,6 +3716,7 @@ export const AdminPage: React.FC = () => {
         />
 
 
+        <React.Suspense fallback={<div className="py-12 text-center text-xs font-bold text-slate-400">جاري تحميل القسم...</div>}>
         <AdminBranchesAndZonesTabs
           activeTab={activeTab}
           branchSearch={branchSearch}
@@ -3679,6 +3726,7 @@ export const AdminPage: React.FC = () => {
           filteredBranches={filteredBranches}
           branches={branches}
           setShowAddBranchModal={setShowAddBranchModal}
+          fetchDashboardData={fetchDashboardData}
           getDisplayAddress={getDisplayAddress}
           handleToggleStatus={handleToggleStatus}
           handleDeleteBranch={handleDeleteBranch}
@@ -3951,6 +3999,7 @@ export const AdminPage: React.FC = () => {
           handleUpdateTicketStatus={handleUpdateTicketStatus}
           handleDeleteTicket={handleDeleteTicket}
         />
+        </React.Suspense>
       </main>
 
       <AdminMobileNav
@@ -3977,6 +4026,7 @@ export const AdminPage: React.FC = () => {
       />
 
       {/* 8. MODALS SECTION */}
+      <React.Suspense fallback={null}>
       <AdminBranchModals
         phone={phone}
         password={password}
@@ -4034,6 +4084,18 @@ export const AdminPage: React.FC = () => {
         setNewRecommenderEnabled={setNewRecommenderEnabled}
         newSupportPhone={newSupportPhone}
         setNewSupportPhone={setNewSupportPhone}
+        newSubscriptionPlan={newSubscriptionPlan}
+        setNewSubscriptionPlan={setNewSubscriptionPlan}
+        newSubscriptionPrice={newSubscriptionPrice}
+        setNewSubscriptionPrice={setNewSubscriptionPrice}
+        newCommissionRate={newCommissionRate}
+        setNewCommissionRate={setNewCommissionRate}
+        newSubscriptionExpiresAt={newSubscriptionExpiresAt}
+        setNewSubscriptionExpiresAt={setNewSubscriptionExpiresAt}
+        newSubscriptionAutoSuspend={newSubscriptionAutoSuspend}
+        setNewSubscriptionAutoSuspend={setNewSubscriptionAutoSuspend}
+        newSubscriptionNotes={newSubscriptionNotes}
+        setNewSubscriptionNotes={setNewSubscriptionNotes}
         editName={editName}
         setEditName={setEditName}
         editPosUsername={editPosUsername}
@@ -4053,6 +4115,18 @@ export const AdminPage: React.FC = () => {
         setEditRecommenderEnabled={setEditRecommenderEnabled}
         editSupportPhone={editSupportPhone}
         setEditSupportPhone={setEditSupportPhone}
+        editSubscriptionPlan={editSubscriptionPlan}
+        setEditSubscriptionPlan={setEditSubscriptionPlan}
+        editSubscriptionPrice={editSubscriptionPrice}
+        setEditSubscriptionPrice={setEditSubscriptionPrice}
+        editCommissionRate={editCommissionRate}
+        setEditCommissionRate={setEditCommissionRate}
+        editSubscriptionExpiresAt={editSubscriptionExpiresAt}
+        setEditSubscriptionExpiresAt={setEditSubscriptionExpiresAt}
+        editSubscriptionAutoSuspend={editSubscriptionAutoSuspend}
+        setEditSubscriptionAutoSuspend={setEditSubscriptionAutoSuspend}
+        editSubscriptionNotes={editSubscriptionNotes}
+        setEditSubscriptionNotes={setEditSubscriptionNotes}
         globalVerificationEnabled={verificationSettings.requireVerificationOnSignup}
         setEditSettingsPassword={setEditSettingsPassword}
         editCashbackEnabled={editCashbackEnabled}
@@ -4432,6 +4506,7 @@ export const AdminPage: React.FC = () => {
         handleLogout={handleLogout}
         handleAdminUpdateOrderStatus={handleAdminUpdateOrderStatus}
       />
+      </React.Suspense>
 
     </div>
   );

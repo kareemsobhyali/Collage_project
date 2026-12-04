@@ -23,9 +23,28 @@ import {
   RotateCw,
   Save,
   ChevronDown,
+  Award,
+  Calendar,
 } from 'lucide-react';
-import { getFullImageUrl } from '../../services/api';
+import { api, getFullImageUrl } from '../../services/api';
 import { formatDistance } from '../../services/campusLocations';
+
+const SUBSCRIPTION_PLAN_LABELS: Record<string, string> = {
+  FREE: 'تجريبي / مجاني',
+  MONTHLY: 'باقة شهرية',
+  QUARTERLY: 'باقة ربع سنوية',
+  YEARLY: 'باقة سنوية',
+  COMMISSION: 'نظام العمولة',
+  CUSTOM: 'باقة مخصصة',
+};
+
+function addDaysToIsoDate(days: number, currentStr?: string | null): string {
+  const now = new Date();
+  const cur = currentStr ? new Date(currentStr) : null;
+  const base = cur && !isNaN(cur.getTime()) && cur.getTime() > now.getTime() ? cur : now;
+  const target = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+  return target.toISOString().slice(0, 10);
+}
 
 export const AdminBranchesAndZonesTabs: React.FC<any> = ({
   activeTab,
@@ -36,6 +55,7 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
   filteredBranches,
   branches,
   setShowAddBranchModal,
+  fetchDashboardData,
   getDisplayAddress,
   handleToggleStatus,
   handleDeleteBranch,
@@ -78,6 +98,49 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
   handleEditGlobalZone,
   handleDeleteGlobalZone,
 }) => {
+  const [renewModalBranch, setRenewModalBranch] = React.useState<any | null>(null);
+  const [renewPlan, setRenewPlan] = React.useState('MONTHLY');
+  const [renewDurationDays, setRenewDurationDays] = React.useState('30');
+  const [renewExpiresAt, setRenewExpiresAt] = React.useState('');
+  const [renewPrice, setRenewPrice] = React.useState('0');
+  const [renewCommission, setRenewCommission] = React.useState('0');
+  const [renewReactivate, setRenewReactivate] = React.useState(true);
+  const [renewNotes, setRenewNotes] = React.useState('');
+  const [renewSubmitting, setRenewSubmitting] = React.useState(false);
+
+  const openRenewModal = (branch: any) => {
+    setRenewModalBranch(branch);
+    setRenewPlan(branch.subscriptionPlan && branch.subscriptionPlan !== 'FREE' ? branch.subscriptionPlan : 'MONTHLY');
+    setRenewDurationDays('30');
+    setRenewExpiresAt(addDaysToIsoDate(30, branch.subscriptionExpiresAt));
+    setRenewPrice(String(branch.subscriptionPrice ?? 0));
+    setRenewCommission(String(branch.commissionRate ?? 0));
+    setRenewReactivate(true);
+    setRenewNotes(branch.subscriptionNotes || '');
+  };
+
+  const handleConfirmRenew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renewModalBranch) return;
+    try {
+      setRenewSubmitting(true);
+      await api.renewAdminBranchSubscription(renewModalBranch.id, {
+        subscriptionPlan: renewPlan,
+        subscriptionPrice: parseFloat(renewPrice) || 0,
+        commissionRate: parseFloat(renewCommission) || 0,
+        expiresAt: renewExpiresAt.trim() ? renewExpiresAt.trim() : null,
+        durationDays: renewDurationDays ? parseInt(renewDurationDays, 10) : undefined,
+        reactivate: renewReactivate,
+        notes: renewNotes.trim() || undefined,
+      });
+      setRenewModalBranch(null);
+      await fetchDashboardData?.();
+    } catch (err: any) {
+      alert(err?.message || 'فشل تجديد اشتراك المتجر');
+    } finally {
+      setRenewSubmitting(false);
+    }
+  };
   return (
     <>
       {activeTab === 'BRANCHES' && (
@@ -202,6 +265,41 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                             >
                               {branch.storeDisplayMode === 'MARKET' ? '🛒 سوبر ماركت' : '🍔 مطعم'}
                             </span>
+                            {(() => {
+                              const sub = branch.subscriptionStatus;
+                              const st = sub?.status || (branch.subscriptionExpiresAt ? (new Date(branch.subscriptionExpiresAt).getTime() <= Date.now() ? 'EXPIRED' : 'ACTIVE') : 'UNLIMITED');
+                              const days = sub?.daysRemaining;
+                              const expText = branch.subscriptionExpiresAt
+                                ? new Date(branch.subscriptionExpiresAt).toLocaleDateString('ar-EG')
+                                : '';
+                              const cls =
+                                st === 'EXPIRED'
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : st === 'EXPIRING_SOON'
+                                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                    : 'bg-purple-50 text-purple-800 border-purple-200';
+                              return (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${cls}`}
+                                  title={expText ? `تاريخ الانتهاء: ${expText}` : 'مفتوح بدون تاريخ انتهاء'}
+                                >
+                                  <Award className="w-3 h-3" />
+                                  <span>
+                                    {SUBSCRIPTION_PLAN_LABELS[branch.subscriptionPlan || 'FREE'] || branch.subscriptionPlan}
+                                    {st === 'EXPIRED'
+                                      ? ' • منتهي!'
+                                      : st === 'EXPIRING_SOON'
+                                        ? ` • باقي ${days}ي`
+                                        : st === 'ACTIVE'
+                                          ? ` • باقي ${days}ي`
+                                          : ' • مفتوح'}
+                                  </span>
+                                  {Number(branch.commissionRate || 0) > 0 && (
+                                    <span className="font-mono">({branch.commissionRate}%)</span>
+                                  )}
+                                </span>
+                              );
+                            })()}
                           </div>
 
                           {/* Slug pill */}
@@ -314,7 +412,7 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
 
                   {/* Action buttons (Responsive 2-col on mobile, 7-col on desktop) */}
                   <div className="pt-2.5 border-t border-slate-100">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 sm:gap-2">
                       <button
                         type="button"
                         onClick={() => handleOpenEditBranch(branch)}
@@ -410,6 +508,16 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                       >
                         <UserX className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                         <span>المحظورون</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openRenewModal(branch)}
+                        className="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-violet-50 hover:bg-violet-100 text-violet-900 rounded-xl text-xs font-black transition-all border border-violet-200 shadow-2xs active:scale-95 cursor-pointer"
+                        title="تحديد أو تجديد باقة واشتراك المتجر"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                        <span>تجديد الاشتراك</span>
                       </button>
                     </div>
                   </div>
@@ -965,6 +1073,168 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Modal: Renew / Update Branch Subscription (SaaS Billing) */}
+      {renewModalBranch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4 animate-fadeIn">
+          <form
+            onSubmit={handleConfirmRenew}
+            className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
+            dir="rtl"
+          >
+            <div className="px-5 py-4 border-b border-slate-100 bg-violet-50/70 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Award className="w-5 h-5 text-violet-700" />
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">
+                    إدارة وتجديد اشتراك المتجر
+                  </h3>
+                  <p className="text-[11px] text-violet-700 font-bold">{renewModalBranch.name}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRenewModalBranch(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">الباقة</label>
+                  <select
+                    value={renewPlan}
+                    onChange={(e) => setRenewPlan(e.target.value)}
+                    className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
+                  >
+                    <option value="FREE">تجريبي / مجاني</option>
+                    <option value="MONTHLY">باقة شهرية</option>
+                    <option value="QUARTERLY">ربع سنوية</option>
+                    <option value="YEARLY">سنوية</option>
+                    <option value="COMMISSION">نسبة عمولة</option>
+                    <option value="CUSTOM">مخصصة</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">سعر التجديد (ج.م)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={renewPrice}
+                    onChange={(e) => setRenewPrice(e.target.value)}
+                    className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">العمولة %</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={renewCommission}
+                    onChange={(e) => setRenewCommission(e.target.value)}
+                    className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1.5">تمديد سريع للمدة:</label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[
+                    { label: '+30 يوم', days: 30 },
+                    { label: '+90 يوم', days: 90 },
+                    { label: '+180 يوم', days: 180 },
+                    { label: '+365 يوم', days: 365 },
+                  ].map((d) => (
+                    <button
+                      key={d.days}
+                      type="button"
+                      onClick={() => {
+                        setRenewDurationDays(String(d.days));
+                        setRenewExpiresAt(addDaysToIsoDate(d.days, renewModalBranch.subscriptionExpiresAt));
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-black cursor-pointer ${
+                        renewDurationDays === String(d.days) && renewExpiresAt
+                          ? 'bg-violet-600 text-white border-violet-600'
+                          : 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenewDurationDays('');
+                      setRenewExpiresAt('');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-black cursor-pointer ${
+                      !renewExpiresAt
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    مفتوح بدون انتهاء
+                  </button>
+                </div>
+
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">أو حدد تاريخ الانتهاء يدوياً:</label>
+                <input
+                  type="date"
+                  value={renewExpiresAt}
+                  onChange={(e) => {
+                    setRenewExpiresAt(e.target.value);
+                    setRenewDurationDays('');
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900"
+                />
+              </div>
+
+              <label className="flex items-center justify-between gap-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl cursor-pointer font-bold text-emerald-900">
+                <span>✅ إعادة تفعيل المتجر وفتحه تلقائياً بعد التجديد</span>
+                <input
+                  type="checkbox"
+                  checked={renewReactivate}
+                  onChange={(e) => setRenewReactivate(e.target.checked)}
+                  className="w-4 h-4 text-emerald-600 rounded"
+                />
+              </label>
+
+              <input
+                type="text"
+                value={renewNotes}
+                onChange={(e) => setRenewNotes(e.target.value)}
+                placeholder="ملاحظات التجديد (اختياري)"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900"
+              />
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenewModalBranch(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200/70"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={renewSubmitting}
+                className="px-5 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{renewSubmitting ? 'جاري التجديد...' : 'تأكيد وحفظ الاشتراك'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </>

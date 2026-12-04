@@ -82,7 +82,6 @@ import {
   Megaphone,
   FileUp
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 
 
 import { io } from 'socket.io-client';

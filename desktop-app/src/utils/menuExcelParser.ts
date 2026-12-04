@@ -1,5 +1,3 @@
-import * as XLSX from 'xlsx';
-
 export interface ParsedBulkItem {
   categoryName: string;
   name: string;
@@ -17,6 +15,134 @@ export interface ParseResult {
   errors: string[];
 }
 
+function extractExcelCellValue(val: any): any {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'object') {
+    if (Array.isArray(val.richText)) {
+      return val.richText.map((part: any) => part?.text || '').join('');
+    }
+    if (val.result !== undefined) return extractExcelCellValue(val.result);
+    if (val.text !== undefined) return String(val.text);
+    if (val.hyperlink !== undefined) return String(val.hyperlink);
+    if (val instanceof Date) return val.toISOString();
+  }
+  return val;
+}
+
+function parseCsvTextToRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  const clean = text.replace(/^\uFEFF/, '');
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',' || ch === ';' || ch === '\t') {
+        row.push(cell);
+        cell = '';
+      } else if (ch === '\r') {
+        if (clean[i + 1] === '\n') i++;
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+      } else if (ch === '\n') {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+export async function readWorkbookSheets(
+  arrayBuffer: ArrayBuffer,
+  fileName?: string
+): Promise<any[][][]> {
+  const bytes = new Uint8Array(arrayBuffer);
+  const isZip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  const isCsvName = Boolean(fileName && fileName.toLowerCase().endsWith('.csv'));
+
+  if (isCsvName || !isZip) {
+    const text = new TextDecoder('utf-8').decode(bytes);
+    return [parseCsvTextToRows(text)];
+  }
+
+  const ExcelJSMod = await import('exceljs');
+  const ExcelJS = (ExcelJSMod as any).default || ExcelJSMod;
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(arrayBuffer);
+
+  const sheets: any[][][] = [];
+  workbook.eachSheet((worksheet: any) => {
+    const sheetRows: any[][] = [];
+    worksheet.eachRow({ includeEmpty: false }, (row: any) => {
+      const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+      sheetRows.push(vals.map(extractExcelCellValue));
+    });
+    sheets.push(sheetRows);
+  });
+
+  return sheets;
+}
+
+export async function downloadRowsAsXlsx(
+  sheetName: string,
+  headers: string[],
+  rows: Array<Record<string, any>>,
+  fileName: string,
+  colWidths?: number[]
+): Promise<void> {
+  const ExcelJSMod = await import('exceljs');
+  const ExcelJS = (ExcelJSMod as any).default || ExcelJSMod;
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet(sheetName);
+
+  worksheet.columns = headers.map((header, idx) => ({
+    header,
+    key: header,
+    width: colWidths?.[idx] ?? 22,
+  }));
+
+  for (const r of rows) {
+    worksheet.addRow(r);
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /**
  * تحليل نص الأحجام والأسعار بصيغ مرنة
  * يدعم: "صغير:45, وسط:65, كبير:85" أو "عادي=60 / دبل=90" أو "كبير 85"
@@ -27,7 +153,6 @@ export function parseSizesString(sizesStr: any): Array<{ name: string; price: nu
   const result: Array<{ name: string; price: number }> = [];
 
   for (const part of parts) {
-    // تنسيق: "اسم_الحجم:السعر" أو "السعر:اسم_الحجم" أو مع علامة =
     const match = part.match(/^([^:=0-9]+)\s*[:=]\s*([0-9.]+)/) || part.match(/^([0-9.]+)\s*[:=]\s*([^:=0-9]+)/);
     if (match) {
       const name = isNaN(Number(match[1])) ? match[1].trim() : match[2].trim();
@@ -38,7 +163,6 @@ export function parseSizesString(sizesStr: any): Array<{ name: string; price: nu
       }
     }
 
-    // تنسيق: "اسم_الحجم السعر"
     const spaceMatch = part.match(/^(.+?)\s+([0-9.]+)$/);
     if (spaceMatch) {
       const name = spaceMatch[1].trim();
@@ -55,13 +179,10 @@ export function parseSizesString(sizesStr: any): Array<{ name: string; price: nu
 /**
  * قراءة وتحليل ملف Excel أو CSV
  */
-export function parseExcelFile(arrayBuffer: ArrayBuffer): ParseResult {
-  const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-  const sheetName = workbook.SheetNames[0];
-  const worksheet = workbook.Sheets[sheetName];
+export async function parseExcelFile(arrayBuffer: ArrayBuffer, fileName?: string): Promise<ParseResult> {
+  const sheets = await readWorkbookSheets(arrayBuffer, fileName);
+  const rows: any[][] = sheets[0] || [];
 
-  // تحويل إلى مصفوفة صفوف (Array of Arrays)
-  const rows: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
   if (!rows || rows.length < 2) {
     return {
       items: [],
@@ -72,7 +193,6 @@ export function parseExcelFile(arrayBuffer: ArrayBuffer): ParseResult {
     };
   }
 
-  // التعرف على ترتيب الأعمدة من الصف الأول (العناوين)
   const headerRow = (rows[0] || []).map((c: any) => String(c || '').trim().toLowerCase());
 
   let catIdx = -1;
@@ -91,8 +211,6 @@ export function parseExcelFile(arrayBuffer: ArrayBuffer): ParseResult {
     else if (col.includes('صورة') || col.includes('صوره') || col.includes('image') || col.includes('photo') || col.includes('url')) imageIdx = idx;
   });
 
-  // إذا لم يتعرف على العناوين، نعتمد الترتيب الافتراضي:
-  // 0: القسم | 1: اسم الصنف | 2: الوصف | 3: السعر | 4: الأحجام | 5: رابط الصورة
   if (nameIdx === -1 && priceIdx === -1) {
     catIdx = 0;
     nameIdx = 1;
@@ -120,7 +238,7 @@ export function parseExcelFile(arrayBuffer: ArrayBuffer): ParseResult {
     }
 
     const itemName = nameIdx >= 0 && row[nameIdx] ? String(row[nameIdx]).trim() : '';
-    if (!itemName) continue; // صف فارغ أو لا يحتوي على اسم صنف
+    if (!itemName) continue;
 
     const itemDesc = descIdx >= 0 && row[descIdx] ? String(row[descIdx]).trim() : '';
     const rawPrice = priceIdx >= 0 && row[priceIdx] !== undefined ? row[priceIdx] : 0;
@@ -163,14 +281,12 @@ export function parsePastedMenuText(text: string): ParseResult {
   let currentCategory = 'أصناف عامة';
 
   for (const line of lines) {
-    // 1. فحص هل السطر يمثل قسماً، مثل: [الشاورما] أو --- الشاورما --- أو # الشاورما
     const catMatch = line.match(/^\[(.+?)\]$/) || line.match(/^---+\s*(.+?)\s*---+$/) || line.match(/^#+\s*(.+)$/);
     if (catMatch) {
       currentCategory = catMatch[1].trim();
       continue;
     }
 
-    // 2. فحص هل السطر يحتوي على فاصلة أعمدة (Tab أو فاصلة منقوطة)
     if (line.includes('\t')) {
       const parts = line.split('\t').map((p) => p.trim());
       if (parts.length >= 2) {
@@ -191,7 +307,6 @@ export function parsePastedMenuText(text: string): ParseResult {
       }
     }
 
-    // 3. فحص صيغة الوجبة مع السعر: "اسم الصنف - السعر - الأحجام - الوصف"
     const dashParts = line.split(/\s*[-–—]\s*/);
     if (dashParts.length >= 2) {
       const name = dashParts[0].trim();
@@ -203,7 +318,6 @@ export function parsePastedMenuText(text: string): ParseResult {
       let img = '';
 
       if (dashParts.length >= 3) {
-        // فحص هل الجزء الثالث أحجام أم وصف
         if (dashParts[2].includes(':') || dashParts[2].includes('=')) {
           sizes = parseSizesString(dashParts[2]);
           desc = dashParts[3] || '';
@@ -239,7 +353,7 @@ export function parsePastedMenuText(text: string): ParseResult {
 /**
  * إنشاء وتنزيل ملف Excel جاهز ومنسق (.xlsx) كقالب للأصناف
  */
-export function downloadMenuExcelTemplate(restaurantName: string = 'المطعم') {
+export async function downloadMenuExcelTemplate(restaurantName: string = 'المطعم') {
   const sampleData = [
     {
       'القسم': 'الشاورما والساندوتشات',
@@ -275,21 +389,12 @@ export function downloadMenuExcelTemplate(restaurantName: string = 'المطعم
     },
   ];
 
-  const worksheet = XLSX.utils.json_to_sheet(sampleData);
-
-  // ضبط أبعاد الأعمدة تلقائياً لتكون مريحة للقراءة باللغة العربية
-  worksheet['!cols'] = [
-    { wch: 22 }, // القسم
-    { wch: 28 }, // اسم الصنف
-    { wch: 45 }, // الوصف
-    { wch: 14 }, // السعر الأساسي
-    { wch: 32 }, // الأحجام والأسعار
-    { wch: 40 }, // رابط الصورة
-  ];
-
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'قائمة الطعام');
-
   const fileName = `نموذج_منيو_${restaurantName.replace(/\s+/g, '_')}.xlsx`;
-  XLSX.writeFile(workbook, fileName);
+  await downloadRowsAsXlsx(
+    'قائمة الطعام',
+    ['القسم', 'اسم الصنف', 'الوصف', 'السعر الأساسي', 'الأحجام والأسعار', 'رابط الصورة'],
+    sampleData,
+    fileName,
+    [22, 28, 45, 14, 32, 40]
+  );
 }

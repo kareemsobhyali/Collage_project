@@ -49,7 +49,7 @@ import {
   Type,
   AlignRight
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { downloadRowsAsXlsx, readWorkbookSheets } from '../utils/menuExcelParser';
 import { api, getFullImageUrl, getPublicWebUrl } from '../services/api';
 import { toast } from '../utils/toast';
 import { cleanAddressText, getDisplayAddress, cleanZoneName } from '../utils/address';
@@ -347,7 +347,7 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
   };
 
   // تحميل نموذج إكسيل لمناطق التوصيل
-  const handleDownloadZoneTemplate = () => {
+  const handleDownloadZoneTemplate = async () => {
     try {
       const wsData = [
         { 'اسم المنطقة': 'مبنى كلية الهندسة', 'سعر التوصيل': 15 },
@@ -355,10 +355,13 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
         { 'اسم المنطقة': 'مجمع الكليات الطبية', 'سعر التوصيل': 10 },
         { 'اسم المنطقة': 'بوابة الجامعة 2', 'سعر التوصيل': 10 },
       ];
-      const ws = XLSX.utils.json_to_sheet(wsData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'مناطق التوصيل');
-      XLSX.writeFile(wb, 'نموذج_مناطق_التوصيل.xlsx');
+      await downloadRowsAsXlsx(
+        'مناطق التوصيل',
+        ['اسم المنطقة', 'سعر التوصيل'],
+        wsData,
+        'نموذج_مناطق_التوصيل.xlsx',
+        [32, 18]
+      );
       toast.success('تم تحميل نموذج إكسيل لمناطق التوصيل');
     } catch (err: any) {
       toast.error('فشل إنشاء ملف النموذج');
@@ -373,20 +376,25 @@ export const BranchProfileView: React.FC<BranchProfileViewProps> = ({
     try {
       setAddingZone(true);
       const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
-      const rows: any[] = XLSX.utils.sheet_to_json(worksheet);
+      const sheets = await readWorkbookSheets(data, file.name);
+      const rawRows: any[][] = sheets[0] || [];
 
-      if (!rows || rows.length === 0) {
+      if (!rawRows || rawRows.length < 2) {
         toast.error('الملف فارغ أو لا يحتوي على صفوف صالحة');
         return;
       }
 
+      const headers = (rawRows[0] || []).map((h: any) => String(h || '').trim());
       const zonesToImport: { name: string; fee: number }[] = [];
-      for (const r of rows) {
-        const name = String(r['اسم المنطقة'] || r['المنطقة'] || r['name'] || r['Zone'] || r['اسم منطقة التوصيل'] || '').trim();
-        const feeRaw = r['سعر التوصيل'] ?? r['الرسوم'] ?? r['fee'] ?? r['السعر'] ?? 10;
+      for (let i = 1; i < rawRows.length; i++) {
+        const vals = rawRows[i];
+        if (!Array.isArray(vals) || vals.length === 0) continue;
+        const r: Record<string, any> = {};
+        headers.forEach((h, idx) => {
+          if (h) r[h] = vals[idx];
+        });
+        const name = String(r['اسم المنطقة'] || r['المنطقة'] || r['name'] || r['Zone'] || r['اسم منطقة التوصيل'] || vals[0] || '').trim();
+        const feeRaw = r['سعر التوصيل'] ?? r['الرسوم'] ?? r['fee'] ?? r['السعر'] ?? vals[1] ?? 10;
         const fee = parseFloat(feeRaw) || 0;
         if (name) {
           zonesToImport.push({ name, fee });

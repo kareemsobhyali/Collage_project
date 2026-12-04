@@ -15,6 +15,12 @@ import {
 } from "../../services/menuHierarchy.helpers.js";
 import { normalizePaymentProofMode } from "../../services/paymentMode.helpers.js";
 import { hashSettingsPassword, sanitizeBranchForResponse } from "../../utils/security.helpers.js";
+import {
+  normalizeSubscriptionPlan,
+  normalizeCommissionRate,
+  computeSubscriptionStatus,
+  calculateRenewedExpiry,
+} from "../../services/subscription.helpers.js";
 
 const router = Router();
 
@@ -154,7 +160,12 @@ router.get("/branches", async (_req: AuthRequest, res: Response) => {
       },
       orderBy: { createdAt: "desc" },
     });
-    res.json(branches);
+    res.json(
+      branches.map((b) => ({
+        ...b,
+        subscriptionStatus: computeSubscriptionStatus(b),
+      }))
+    );
   } catch (error) {
     console.error("Get branches error:", error);
     res.status(500).json({ error: "فشل استرجاع بيانات الفروع" });
@@ -189,6 +200,14 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       storeDisplayMode,
       recommenderEnabled,
       supportPhone,
+      subscriptionPlan,
+      subscriptionPrice,
+      commissionRate,
+      subscriptionStartsAt,
+      subscriptionExpiresAt,
+      subscriptionDurationDays,
+      subscriptionAutoSuspend,
+      subscriptionNotes,
     } = req.body;
 
     if (!name) {
@@ -233,6 +252,13 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
       }
     }
 
+    const parsedExpiresAt =
+      subscriptionExpiresAt !== undefined && subscriptionExpiresAt !== null && String(subscriptionExpiresAt).trim()
+        ? new Date(subscriptionExpiresAt)
+        : subscriptionDurationDays && Number(subscriptionDurationDays) > 0
+          ? calculateRenewedExpiry(null, Number(subscriptionDurationDays))
+          : null;
+
     const branch = await prisma.branch.create({
       data: {
         name: name.trim(),
@@ -264,6 +290,18 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
         storeDisplayMode: normalizeStoreDisplayMode(storeDisplayMode),
         recommenderEnabled: recommenderEnabled !== undefined ? Boolean(recommenderEnabled) : true,
         supportPhone: supportPhone ? String(supportPhone).trim() : null,
+        subscriptionPlan: normalizeSubscriptionPlan(subscriptionPlan),
+        subscriptionPrice: subscriptionPrice !== undefined && subscriptionPrice !== "" ? Math.max(0, parseFloat(subscriptionPrice) || 0) : 0,
+        commissionRate: commissionRate !== undefined ? normalizeCommissionRate(commissionRate) : 0,
+        subscriptionStartsAt:
+          subscriptionStartsAt && String(subscriptionStartsAt).trim()
+            ? new Date(subscriptionStartsAt)
+            : parsedExpiresAt
+              ? new Date()
+              : null,
+        subscriptionExpiresAt: parsedExpiresAt && !isNaN(parsedExpiresAt.getTime()) ? parsedExpiresAt : null,
+        subscriptionAutoSuspend: subscriptionAutoSuspend !== undefined ? Boolean(subscriptionAutoSuspend) : true,
+        subscriptionNotes: subscriptionNotes ? String(subscriptionNotes).trim() : null,
         isActive: true,
         paymentConfig: {
           create: {
@@ -385,6 +423,14 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
       storeDisplayMode,
       recommenderEnabled,
       supportPhone,
+      subscriptionPlan,
+      subscriptionPrice,
+      commissionRate,
+      subscriptionStartsAt,
+      subscriptionExpiresAt,
+      subscriptionDurationDays,
+      subscriptionAutoSuspend,
+      subscriptionNotes,
     } = req.body;
 
     const cleanPosUsername = posUsername?.trim();
@@ -473,6 +519,31 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
           recommenderEnabled !== undefined ? Boolean(recommenderEnabled) : undefined,
         supportPhone:
           supportPhone !== undefined ? (supportPhone ? String(supportPhone).trim() : null) : undefined,
+        subscriptionPlan:
+          subscriptionPlan !== undefined ? normalizeSubscriptionPlan(subscriptionPlan) : undefined,
+        subscriptionPrice:
+          subscriptionPrice !== undefined && subscriptionPrice !== ""
+            ? Math.max(0, parseFloat(subscriptionPrice) || 0)
+            : undefined,
+        commissionRate:
+          commissionRate !== undefined ? normalizeCommissionRate(commissionRate) : undefined,
+        subscriptionStartsAt:
+          subscriptionStartsAt !== undefined
+            ? (subscriptionStartsAt ? new Date(subscriptionStartsAt) : null)
+            : undefined,
+        subscriptionExpiresAt:
+          subscriptionDurationDays && Number(subscriptionDurationDays) > 0
+            ? calculateRenewedExpiry(null, Number(subscriptionDurationDays))
+            : subscriptionExpiresAt !== undefined
+              ? (subscriptionExpiresAt ? new Date(subscriptionExpiresAt) : null)
+              : undefined,
+        ...(subscriptionExpiresAt || (subscriptionDurationDays && Number(subscriptionDurationDays) > 0)
+          ? { subscriptionReminderSentAt: null }
+          : {}),
+        subscriptionAutoSuspend:
+          subscriptionAutoSuspend !== undefined ? Boolean(subscriptionAutoSuspend) : undefined,
+        subscriptionNotes:
+          subscriptionNotes !== undefined ? (subscriptionNotes ? String(subscriptionNotes).trim() : null) : undefined,
       },
       include: {
         deliveryZones: true,
@@ -553,10 +624,98 @@ router.put("/branches/:id", async (req: AuthRequest, res: Response) => {
     notifyBranchStatusChanged(id, updated);
     notifyBranchesListChanged();
 
-    res.json({ success: true, branch: sanitizeBranchForResponse(updated) });
+    res.json({
+      success: true,
+      branch: {
+        ...sanitizeBranchForResponse(updated),
+        subscriptionStatus: computeSubscriptionStatus(updated),
+      },
+    });
   } catch (error) {
     console.error("Update branch details error:", error);
     res.status(500).json({ error: "فشل تحديث بيانات الفرع" });
+  }
+});
+
+// تجديد أو تمديد اشتراك متجر من لوحة التحكم الرئيسية
+router.post("/branches/:id/renew-subscription", async (req: AuthRequest, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const {
+      durationDays,
+      expiresAt,
+      subscriptionPlan,
+      subscriptionPrice,
+      commissionRate,
+      reactivate = true,
+      notes,
+    } = req.body;
+
+    const existing = await prisma.branch.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: "المتجر غير موجود" });
+      return;
+    }
+
+    let nextExpiresAt: Date | null = null;
+    if (expiresAt === null || expiresAt === "UNLIMITED" || expiresAt === "") {
+      if (durationDays && Number(durationDays) > 0) {
+        nextExpiresAt = calculateRenewedExpiry(existing.subscriptionExpiresAt, Number(durationDays));
+      } else {
+        nextExpiresAt = null;
+      }
+    } else if (expiresAt) {
+      const parsed = new Date(expiresAt);
+      if (isNaN(parsed.getTime())) {
+        res.status(400).json({ error: "تاريخ انتهاء الاشتراك غير صالح" });
+        return;
+      }
+      nextExpiresAt = parsed;
+    } else {
+      nextExpiresAt = calculateRenewedExpiry(existing.subscriptionExpiresAt, Number(durationDays) || 30);
+    }
+
+    const updateData: any = {
+      subscriptionStartsAt: existing.subscriptionStartsAt || new Date(),
+      subscriptionExpiresAt: nextExpiresAt,
+      subscriptionReminderSentAt: null,
+      ...(subscriptionPlan !== undefined ? { subscriptionPlan: normalizeSubscriptionPlan(subscriptionPlan) } : {}),
+      ...(subscriptionPrice !== undefined && subscriptionPrice !== "" ? { subscriptionPrice: Math.max(0, parseFloat(subscriptionPrice) || 0) } : {}),
+      ...(commissionRate !== undefined ? { commissionRate: normalizeCommissionRate(commissionRate) } : {}),
+      ...(notes !== undefined ? { subscriptionNotes: notes ? String(notes).trim() : null } : {}),
+    };
+
+    if (reactivate) {
+      updateData.isActive = true;
+      if (existing.operationalStatus === "CLOSED" && existing.closingReason?.includes("انتهى اشتراك")) {
+        updateData.operationalStatus = "OPEN";
+        updateData.closingReason = null;
+      }
+    }
+
+    const updated = await prisma.branch.update({
+      where: { id },
+      data: updateData,
+      include: {
+        paymentConfig: true,
+        deliveryZones: true,
+      },
+    });
+
+    notifyBranchStatusChanged(id, updated);
+    notifyBranchesListChanged();
+
+    res.json({
+      success: true,
+      message: "تم تجديد وتحديث اشتراك المتجر بنجاح",
+      branch: {
+        ...sanitizeBranchForResponse(updated),
+        subscriptionStatus: computeSubscriptionStatus(updated),
+      },
+    });
+  } catch (error) {
+    console.error("Renew branch subscription error:", error);
+    res.status(500).json({ error: "فشل تجديد اشتراك المتجر" });
   }
 });
 

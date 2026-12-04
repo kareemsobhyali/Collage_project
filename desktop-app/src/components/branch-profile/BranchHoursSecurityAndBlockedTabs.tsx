@@ -49,7 +49,6 @@ import {
   Type,
   AlignRight
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { api, getFullImageUrl, getPublicWebUrl } from '../../services/api';
 import { toast } from '../../utils/toast';
 import { cleanAddressText, getDisplayAddress, cleanZoneName } from '../../utils/address';

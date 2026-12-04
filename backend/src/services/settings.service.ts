@@ -1142,5 +1142,138 @@ export async function updateContactChannelsSettings(settings: Partial<ContactCha
   return updated;
 }
 
+// ----------------------------------------------------
+// فحص وإدارة اشتراكات المتاجر التلقائي (SaaS Billing)
+// ----------------------------------------------------
+
+export async function checkBranchSubscriptions(): Promise<void> {
+  try {
+    const {
+      computeSubscriptionStatus,
+      shouldSendExpiryReminder,
+      shouldAutoSuspendBranch,
+    } = await import("./subscription.helpers.js");
+    const { whatsappService } = await import("./whatsapp.service.js");
+    const { notifyBranchStatusChanged, notifyBranchesListChanged } = await import("../sockets/socketManager.js");
+
+    const now = new Date();
+    const branches = await prisma.branch.findMany({
+      where: {
+        isActive: true,
+        subscriptionExpiresAt: { not: null },
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        supportPhone: true,
+        isActive: true,
+        subscriptionPlan: true,
+        subscriptionPrice: true,
+        commissionRate: true,
+        subscriptionStartsAt: true,
+        subscriptionExpiresAt: true,
+        subscriptionAutoSuspend: true,
+        subscriptionReminderSentAt: true,
+      },
+    });
+
+    if (branches.length === 0) return;
+
+    const alertSettings = await getWhatsAppAlertSettings();
+    const adminPhones = Array.from(
+      new Set([
+        ...normalizeAndParsePhoneNumbers(alertSettings.unacceptedAlertPhones),
+        ...normalizeAndParsePhoneNumbers(alertSettings.cancellationAlertPhones),
+        ...normalizeAndParsePhoneNumbers(alertSettings.dailyReportPhones),
+      ])
+    );
+
+    const planNames: Record<string, string> = {
+      FREE: "تجريبي / مجاني",
+      MONTHLY: "باقة شهرية",
+      QUARTERLY: "باقة ربع سنوية",
+      YEARLY: "باقة سنوية",
+      COMMISSION: "نظام العمولة",
+      CUSTOM: "باقة مخصصة",
+    };
+
+    for (const branch of branches) {
+      const subStatus = computeSubscriptionStatus(branch, now);
+
+      // 1. تعليق تلقائي للمتجر عند انتهاء الاشتراك
+      if (shouldAutoSuspendBranch(branch, now)) {
+        const updatedBranch = await prisma.branch.update({
+          where: { id: branch.id },
+          data: {
+            isActive: false,
+            operationalStatus: "CLOSED",
+            closingReason: "انتهى اشتراك المتجر — يرجى التجديد مع إدارة المنصة",
+          },
+        });
+
+        notifyBranchStatusChanged(branch.id, {
+          isActive: false,
+          operationalStatus: "CLOSED",
+          closingReason: updatedBranch.closingReason,
+        });
+        notifyBranchesListChanged();
+
+        const expiryStr = branch.subscriptionExpiresAt
+          ? new Date(branch.subscriptionExpiresAt).toLocaleDateString("ar-EG")
+          : "";
+        const suspendMsg =
+`⛔ *إشعار انتهاء وتعليق اشتراك المتجر - UniFood*
+
+🏪 المتجر: *${branch.name}*
+📦 الباقة: *${planNames[branch.subscriptionPlan] || branch.subscriptionPlan}*
+📅 تاريخ الانتهاء: *${expiryStr}*
+
+تم تعليق المتجر تلقائياً لحين تجديد الاشتراك مع إدارة المنصة.`;
+
+        const branchPhones = normalizeAndParsePhoneNumbers(branch.supportPhone || branch.phone);
+        const recipients = Array.from(new Set([...branchPhones, ...adminPhones]));
+        for (const p of recipients) {
+          whatsappService.sendOrderStatusNotification(p, suspendMsg, { branchId: branch.id, type: "ADMIN_ALERT" }).catch(() => {});
+        }
+        console.log(`[SaaS Billing] Auto-suspended expired branch "${branch.name}" (${branch.id}).`);
+        continue;
+      }
+
+      // 2. تنبيه واتساب تلقائي قبل التجديد بـ 3 أيام
+      if (shouldSendExpiryReminder(branch, now)) {
+        const expiryStr = branch.subscriptionExpiresAt
+          ? new Date(branch.subscriptionExpiresAt).toLocaleDateString("ar-EG")
+          : "";
+        const daysLeft = subStatus.daysRemaining ?? 0;
+        const reminderMsg =
+`⏰ *تذكير بموعد تجديد اشتراك المتجر - UniFood*
+
+🏪 المتجر: *${branch.name}*
+📦 الباقة الحالية: *${planNames[branch.subscriptionPlan] || branch.subscriptionPlan}*
+⏳ المدة المتبقية: *${daysLeft} ${daysLeft === 1 ? "يوم" : "أيام"}*
+📅 تاريخ الانتهاء: *${expiryStr}*
+
+يرجى التواصل مع إدارة المنصة لتجديد الاشتراك قبل انتهاء المدة لتفادي الإيقاف التلقائي للخدمة.`;
+
+        const branchPhones = normalizeAndParsePhoneNumbers(branch.supportPhone || branch.phone);
+        const recipients = Array.from(new Set([...branchPhones, ...adminPhones]));
+        for (const p of recipients) {
+          whatsappService.sendOrderStatusNotification(p, reminderMsg, { branchId: branch.id, type: "ADMIN_ALERT" }).catch(() => {});
+        }
+
+        await prisma.branch.update({
+          where: { id: branch.id },
+          data: { subscriptionReminderSentAt: now },
+        });
+        console.log(`[SaaS Billing] Sent 3-day renewal reminder for branch "${branch.name}" (${branch.id}).`);
+      }
+    }
+  } catch (err) {
+    console.error("[SaaS Billing] checkBranchSubscriptions error:", err);
+  }
+}
+
+
 
 

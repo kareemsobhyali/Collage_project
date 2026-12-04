@@ -826,6 +826,21 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
     }
     const updated = [...cart];
     const item = updated[index];
+    const targetItemId = item.menuItemId || item.id;
+    const maxStock = typeof item.stockQuantity === 'number' ? item.stockQuantity : null;
+    if (maxStock !== null && newQty > item.quantity) {
+      const otherQty = updated.reduce(
+        (sum, ci, i) =>
+          i !== index && (ci.menuItemId || ci.id) === targetItemId
+            ? sum + Math.max(1, Number(ci.quantity) || 1)
+            : sum,
+        0
+      );
+      if (otherQty + newQty > maxStock) {
+        alert(`الكمية المتاحة من "${item.itemName || item.name || 'هذا الصنف'}" هي ${maxStock} فقط`);
+        return;
+      }
+    }
     const unit = item.unitPrice || item.totalPrice / item.quantity;
     updated[index] = {
       ...item,

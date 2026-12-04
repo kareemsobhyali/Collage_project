@@ -31,6 +31,7 @@ interface ItemDraft {
   name: string;
   categoryId: string;
   basePrice: string | number;
+  stockQuantity: string;
   description: string;
   imageUrl: string;
   isAvailable: boolean;
@@ -41,6 +42,7 @@ interface ItemDraft {
 interface BulkItemEditorModalProps {
   categories: any[];
   isOpen: boolean;
+  isMarketMode?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -48,6 +50,7 @@ interface BulkItemEditorModalProps {
 export const BulkItemEditorModal: React.FC<BulkItemEditorModalProps> = ({
   categories,
   isOpen,
+  isMarketMode = false,
   onClose,
   onSuccess,
 }) => {
@@ -63,6 +66,10 @@ export const BulkItemEditorModal: React.FC<BulkItemEditorModalProps> = ({
           name: it.name || '',
           categoryId: it.categoryId || cat.id,
           basePrice: it.basePrice !== undefined ? String(it.basePrice) : '0',
+          stockQuantity:
+            it.stockQuantity !== null && it.stockQuantity !== undefined
+              ? String(it.stockQuantity)
+              : '',
           description: it.description || '',
           imageUrl: it.imageUrl || '',
           isAvailable: it.isAvailable !== false,
@@ -206,6 +213,14 @@ export const BulkItemEditorModal: React.FC<BulkItemEditorModalProps> = ({
           name: item.name,
           categoryId: item.categoryId,
           basePrice: parseFloat(String(item.basePrice)) || 0,
+          ...(isMarketMode
+            ? {
+                stockQuantity:
+                  item.stockQuantity.trim() === ''
+                    ? null
+                    : Math.max(0, Math.floor(Number(item.stockQuantity) || 0)),
+              }
+            : {}),
           description: item.description,
           imageUrl: item.imageUrl,
           isAvailable: item.isAvailable,
@@ -382,6 +397,7 @@ export const BulkItemEditorModal: React.FC<BulkItemEditorModalProps> = ({
                     <th className="p-3 w-48">القسم</th>
                     <th className="p-3 min-w-[180px]">اسم الصنف</th>
                     <th className="p-3 w-32">السعر الأساسي</th>
+                    {isMarketMode && <th className="p-3 w-28">الكمية المتاحة</th>}
                     <th className="p-3 min-w-[240px]">الأحجام والأسعار (صغير، وسط، كبير...)</th>
                     <th className="p-3 w-28 text-center">الحالة</th>
                     <th className="p-3 min-w-[200px]">الوصف</th>
@@ -448,6 +464,20 @@ export const BulkItemEditorModal: React.FC<BulkItemEditorModalProps> = ({
                             </span>
                           </div>
                         </td>
+
+                        {isMarketMode && (
+                          <td className="p-2.5 align-top">
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              placeholder="مفتوح"
+                              value={item.stockQuantity}
+                              onChange={(e) => handleFieldChange(item.id, 'stockQuantity', e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-cyan-50/50 border border-cyan-200 rounded-xl text-xs font-mono font-black text-cyan-900 focus:bg-white focus:ring-2 focus:ring-cyan-500 shadow-2xs"
+                            />
+                          </td>
+                        )}
 
                         {/* Sizes Editor */}
                         <td className="p-2.5 align-top">

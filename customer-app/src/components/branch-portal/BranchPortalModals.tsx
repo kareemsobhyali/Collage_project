@@ -64,6 +64,8 @@ interface BranchPortalModalsProps {
   setItemIsDeal: (val: boolean) => void;
   itemOriginalPrice: string;
   setItemOriginalPrice: (val: string) => void;
+  itemStockQuantity?: string;
+  setItemStockQuantity?: (val: string) => void;
   savingItem: boolean;
   onSaveItemSubmit: (e: React.FormEvent) => void;
   // 3.5 Add / Edit Category Modal
@@ -191,6 +193,8 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
   setItemIsDeal,
   itemOriginalPrice,
   setItemOriginalPrice,
+  itemStockQuantity = '',
+  setItemStockQuantity,
   savingItem,
   onSaveItemSubmit,
   storeDisplayMode,
@@ -649,6 +653,26 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono"
                 />
               </div>
+
+              {storeDisplayMode === 'MARKET' && setItemStockQuantity && (
+                <div className="p-3 bg-cyan-50/70 border border-cyan-200 rounded-2xl space-y-1.5">
+                  <label className="block text-cyan-900 font-black text-xs">
+                    الكمية المتاحة في المخزون (وضع السوبر ماركت)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="اتركه فارغاً لمخزون غير محدود"
+                    value={itemStockQuantity}
+                    onChange={(e) => setItemStockQuantity(e.target.value)}
+                    className="w-full bg-white border border-cyan-300 rounded-xl px-3 py-2 text-slate-900 font-mono font-bold"
+                  />
+                  <p className="text-[10px] text-cyan-700 font-bold">
+                    يتم الخصم تلقائياً مع كل طلب، وعند الوصول إلى 0 يُغلق الصنف تلقائياً ويُستعاد عند الإلغاء.
+                  </p>
+                </div>
+              )}
 
               {/* Deal Tag */}
               <div className="p-3 bg-purple-50 rounded-2xl border border-purple-200 space-y-2">

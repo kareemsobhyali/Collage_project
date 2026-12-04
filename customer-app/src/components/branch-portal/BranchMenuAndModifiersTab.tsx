@@ -350,7 +350,7 @@ export const BranchMenuAndModifiersTab: React.FC<BranchMenuAndModifiersTabProps>
                     {item.description && (
                       <p className="text-[11px] text-slate-500 line-clamp-2">{item.description}</p>
                     )}
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-black font-mono text-purple-700">
                         {item.basePrice} <span className="text-xs font-normal">ج.م</span>
                       </span>
@@ -359,6 +359,21 @@ export const BranchMenuAndModifiersTab: React.FC<BranchMenuAndModifiersTabProps>
                           {item.originalPrice} ج.م
                         </span>
                       )}
+                      {storeDisplayMode === 'MARKET' &&
+                        item.stockQuantity !== null &&
+                        item.stockQuantity !== undefined && (
+                          <span
+                            className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                              item.stockQuantity <= 0
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : item.stockQuantity <= 5
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                            }`}
+                          >
+                            {item.stockQuantity <= 0 ? 'نفدت الكمية' : `المتاح: ${item.stockQuantity}`}
+                          </span>
+                        )}
                     </div>
                   </div>
                 </div>

@@ -6,6 +6,7 @@ import { generateToken, authenticateBranch, authenticateBranchManager, AuthReque
 import { notifyBranchStatusChanged } from "../../sockets/socketManager.js";
 import { normalizeStoreDisplayMode } from "../../services/menuHierarchy.helpers.js";
 import { normalizePaymentProofMode } from "../../services/paymentMode.helpers.js";
+import { computeSubscriptionStatus } from "../../services/subscription.helpers.js";
 import {
   hashSettingsPassword,
   verifySettingsPassword,
@@ -145,6 +146,7 @@ router.get("/profile", async (req: AuthRequest, res: Response) => {
     res.json({
       ...safeBranch,
       hasSettingsPassword: Boolean(branch.settingsPassword),
+      subscriptionStatus: computeSubscriptionStatus(branch),
     });
   } catch (error) {
     res.status(500).json({ error: "فشل استرجاع بيانات الفرع" });

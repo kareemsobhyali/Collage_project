@@ -54,6 +54,7 @@ import { OrderDriverLiveMap } from './OrderDriverLiveMap';
 import { OrderDetailedTicketView } from './orders/OrderDetailedTicketView';
 import { OrdersGridAndFilterSection } from './orders/OrdersGridAndFilterSection';
 import { OrdersActionModals } from './orders/OrdersActionModals';
+import { OrderModifyItemsModal } from './orders/OrderModifyItemsModal';
 interface OrdersViewProps {
   orders: any[];
   branchName: string;
@@ -189,6 +190,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
   // Propose Custom Add-on Proposal Dialog State
   const [proposingAddonOrder, setProposingAddonOrder] = useState<any | null>(null);
+  const [modifyingItemsOrder, setModifyingItemsOrder] = useState<any | null>(null);
   const [addonName, setAddonName] = useState<string>('');
   const [addonPrice, setAddonPrice] = useState<string>('');
   const [addonNote, setAddonNote] = useState<string>('');
@@ -754,6 +756,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           handleOpenReturnModal={handleOpenReturnModal}
           handleUpdateStatus={handleUpdateStatus}
           handleOpenEditZoneModal={handleOpenEditZoneModal}
+          setModifyingItemsOrder={setModifyingItemsOrder}
         />
       ) : (
         <OrdersGridAndFilterSection
@@ -860,6 +863,20 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         setSaveManualZoneToBranch={setSaveManualZoneToBranch}
         savingOrderZone={savingOrderZone}
         handleSaveOrderDeliveryZone={handleSaveOrderDeliveryZone}
+      />
+
+      <OrderModifyItemsModal
+        order={modifyingItemsOrder}
+        onClose={() => setModifyingItemsOrder(null)}
+        onSuccess={(updatedOrder) => {
+          if (updatedOrder) {
+            if (detailedOrder?.id === updatedOrder.id) {
+              setDetailedOrder(updatedOrder);
+            }
+            onOptimisticOrderUpdate?.(updatedOrder.id, updatedOrder);
+          }
+          onRefreshOrders();
+        }}
       />
     </div>
   );

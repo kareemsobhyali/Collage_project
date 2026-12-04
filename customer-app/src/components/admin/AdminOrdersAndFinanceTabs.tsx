@@ -682,11 +682,17 @@ export const AdminOrdersAndFinanceTabs: React.FC<any> = ({
                   </div>
 
                   {/* Secondary Metrics Bar */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3 bg-white p-4 rounded-2xl border border-slate-200">
                     <div>
                       <span className="text-[11px] text-slate-500 block">إجمالي الخصومات والكوبونات:</span>
                       <span className="text-sm font-bold text-rose-400 font-mono">
                         {Number(financeReportData.summary?.totalDiscounts || 0).toFixed(2)} ج.م
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">إجمالي عمولات المنصة:</span>
+                      <span className="text-sm font-black text-indigo-600 font-mono">
+                        {Number(financeReportData.summary?.totalPlatformCommission || 0).toFixed(2)} ج.م
                       </span>
                     </div>
                     <div>
@@ -923,6 +929,22 @@ export const AdminOrdersAndFinanceTabs: React.FC<any> = ({
                               {Number(b.cashSales || 0).toFixed(0)} / {Number(b.electronicSales || 0).toFixed(0)} ج.م
                             </span>
                           </div>
+                          {(Number(b.commissionRate || 0) > 0 || Number(b.platformCommission || 0) > 0) && (
+                            <>
+                              <div>
+                                <span className="text-[10px] text-slate-500 font-sans block">عمولة المنصة ({b.commissionRate || 0}%):</span>
+                                <span className="font-bold text-indigo-600">
+                                  {Number(b.platformCommission || 0).toFixed(2)} ج.م
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-500 font-sans block">صافي مستحقات المتجر:</span>
+                                <span className="font-bold text-emerald-700">
+                                  {Number(b.netBranchRevenue || 0).toFixed(2)} ج.م
+                                </span>
+                              </div>
+                            </>
+                          )}
                         </div>
 
                         {/* Footer Order Counts */}

@@ -1793,6 +1793,32 @@ export function App() {
   };
 
   const handleAddToCart = async (itemToAdd: any) => {
+    const targetItemId = itemToAdd.menuItemId || itemToAdd.id;
+    const incomingQty = Math.max(1, Number(itemToAdd.quantity) || 1);
+    const branchMenuItem = (branchCategories || [])
+      .flatMap((cat: any) => cat?.items || [])
+      .find((it: any) => it?.id === targetItemId);
+    const maxStock =
+      typeof branchMenuItem?.stockQuantity === 'number'
+        ? branchMenuItem.stockQuantity
+        : typeof itemToAdd.stockQuantity === 'number'
+          ? itemToAdd.stockQuantity
+          : null;
+
+    if (maxStock !== null) {
+      const existingQty = cart
+        .filter((ci: any) => (ci.menuItemId || ci.id) === targetItemId)
+        .reduce((sum: number, ci: any) => sum + Math.max(1, Number(ci.quantity) || 1), 0);
+      if (existingQty + incomingQty > maxStock) {
+        alert(
+          maxStock <= 0
+            ? `عذراً، نفدت الكمية المتاحة من "${itemToAdd.itemName || itemToAdd.name || 'هذا الصنف'}"`
+            : `الكمية المتاحة من "${itemToAdd.itemName || itemToAdd.name || 'هذا الصنف'}" هي ${maxStock} فقط`
+        );
+        return;
+      }
+    }
+
     // إذا كان العميل مشتركاً حالياً في "السلة الجماعية"، نضيف الصنف مباشرة لحسابه في السلة الجماعية!
     if (groupCartCode && user) {
       try {

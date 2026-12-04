@@ -66,7 +66,7 @@ export const BulkMenuImportModal: React.FC<BulkMenuImportModalProps> = ({
 
     try {
       const buffer = await file.arrayBuffer();
-      const result = parseExcelFile(buffer);
+      const result = await parseExcelFile(buffer, file.name);
       if (result.items.length === 0) {
         setErrorMsg('لم نتمكن من قراءة أي أصناف صالحة من الملف. تأكد من وجود أعمدة: القسم، اسم الصنف، السعر.');
       }
@@ -89,7 +89,7 @@ export const BulkMenuImportModal: React.FC<BulkMenuImportModalProps> = ({
 
     try {
       const buffer = await file.arrayBuffer();
-      const result = parseExcelFile(buffer);
+      const result = await parseExcelFile(buffer, file.name);
       setParseResult(result);
     } catch (err: any) {
       setErrorMsg(`فشل قراءة الملف: ${err?.message || err}`);

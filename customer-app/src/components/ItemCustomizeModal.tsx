@@ -34,18 +34,22 @@ export const ItemCustomizeModal: React.FC<ItemCustomizeModalProps> = ({
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState('');
 
-  // الحد الأقصى المسموح به للكمية بناءً على مخزون عرض الفلاش وحد الحساب الواحد
+  // الحد الأقصى المسموح به للكمية بناءً على المخزون المتاح ومخزون عرض الفلاش وحد الحساب الواحد
   const maxAllowedQuantity = useMemo(() => {
-    if (!item.flashDeal) return 99;
     let limit = 99;
-    if (!item.flashDeal.isUnlimited && typeof item.flashDeal.remainingQuantity === 'number') {
-      limit = Math.min(limit, Math.max(1, item.flashDeal.remainingQuantity));
+    if (typeof item.stockQuantity === 'number') {
+      limit = Math.min(limit, Math.max(0, item.stockQuantity));
     }
-    if (typeof item.flashDeal.maxPerUser === 'number' && item.flashDeal.maxPerUser > 0) {
-      limit = Math.min(limit, item.flashDeal.maxPerUser);
+    if (item.flashDeal) {
+      if (!item.flashDeal.isUnlimited && typeof item.flashDeal.remainingQuantity === 'number') {
+        limit = Math.min(limit, Math.max(1, item.flashDeal.remainingQuantity));
+      }
+      if (typeof item.flashDeal.maxPerUser === 'number' && item.flashDeal.maxPerUser > 0) {
+        limit = Math.min(limit, item.flashDeal.maxPerUser);
+      }
     }
     return Math.max(1, limit);
-  }, [item.flashDeal]);
+  }, [item.flashDeal, item.stockQuantity]);
 
   // استخراج عروض الكومبو الخاصة بهذا الصنف إن وجدت
   const comboOffers: ComboOffer[] = useMemo(() => {

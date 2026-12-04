@@ -873,13 +873,111 @@ async function autoSyncDatabaseSchema() {
       );`,
       `CREATE INDEX IF NOT EXISTS "SmsMessageLog_status_idx" ON "SmsMessageLog"("status");`,
       `CREATE INDEX IF NOT EXISTS "SmsMessageLog_phone_idx" ON "SmsMessageLog"("phone");`,
-      `CREATE INDEX IF NOT EXISTS "SmsMessageLog_deviceId_idx" ON "SmsMessageLog"("deviceId");`
+      `CREATE INDEX IF NOT EXISTS "SmsMessageLog_deviceId_idx" ON "SmsMessageLog"("deviceId");`,
+
+      // أعمدة إدارة اشتراكات المتاجر ومخزون السوبر ماركت وجدول تذاكر الدعم الفني المستقل
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "subscriptionPlan" TEXT NOT NULL DEFAULT 'FREE';`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "subscriptionPrice" DOUBLE PRECISION NOT NULL DEFAULT 0.0;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "commissionRate" DOUBLE PRECISION NOT NULL DEFAULT 0.0;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "subscriptionStartsAt" TIMESTAMP(3);`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "subscriptionExpiresAt" TIMESTAMP(3);`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "subscriptionAutoSuspend" BOOLEAN NOT NULL DEFAULT true;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "subscriptionReminderSentAt" TIMESTAMP(3);`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "subscriptionNotes" TEXT;`,
+      `CREATE INDEX IF NOT EXISTS "Branch_subscriptionExpiresAt_idx" ON "Branch"("subscriptionExpiresAt");`,
+      `ALTER TABLE "MenuItem" ADD COLUMN IF NOT EXISTS "stockQuantity" INTEGER;`,
+      `CREATE TABLE IF NOT EXISTS "SupportTicket" (
+        "id" TEXT NOT NULL,
+        "type" TEXT NOT NULL DEFAULT 'COMPLAINT',
+        "category" TEXT NOT NULL DEFAULT 'GENERAL',
+        "categoryLabel" TEXT,
+        "subject" TEXT NOT NULL,
+        "message" TEXT NOT NULL,
+        "status" TEXT NOT NULL DEFAULT 'OPEN',
+        "adminNotes" TEXT,
+        "branchNotes" TEXT,
+        "userId" TEXT,
+        "userName" TEXT,
+        "userPhone" TEXT,
+        "branchId" TEXT,
+        "branchName" TEXT,
+        "orderNumber" TEXT,
+        "orderTotal" DOUBLE PRECISION,
+        "orderStatus" TEXT,
+        "orderCreatedAt" TIMESTAMP(3),
+        "attachmentUrl" TEXT,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "SupportTicket_pkey" PRIMARY KEY ("id")
+      );`,
+      `ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "category" TEXT NOT NULL DEFAULT 'GENERAL';`,
+      `ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "categoryLabel" TEXT;`,
+      `ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "branchNotes" TEXT;`,
+      `ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "orderTotal" DOUBLE PRECISION;`,
+      `ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "orderStatus" TEXT;`,
+      `ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "orderCreatedAt" TIMESTAMP(3);`,
+      `CREATE INDEX IF NOT EXISTS "SupportTicket_branchId_idx" ON "SupportTicket"("branchId");`,
+      `CREATE INDEX IF NOT EXISTS "SupportTicket_userId_idx" ON "SupportTicket"("userId");`,
+      `CREATE INDEX IF NOT EXISTS "SupportTicket_status_idx" ON "SupportTicket"("status");`,
+      `CREATE INDEX IF NOT EXISTS "SupportTicket_createdAt_idx" ON "SupportTicket"("createdAt");`
     ];
 
     for (const sql of patches) {
       await prisma.$executeRawUnsafe(sql).catch(() => {});
     }
     console.log("[DB Auto-Sync] Database schema columns verified and updated successfully.");
+
+    // ترحيل لمرة واحدة بشكل آمن لتذاكر الدعم الفني المخزنة سابقاً في SystemSetting إلى جدول SupportTicket المستقل
+    try {
+      const legacyTicketSettings = await prisma.systemSetting.findMany({
+        where: { key: { startsWith: "support_ticket_" } },
+      });
+      for (const setting of legacyTicketSettings) {
+        try {
+          const parsed = JSON.parse(setting.value);
+          const ticketId = String(parsed?.id || setting.key.replace(/^support_ticket_/, "")).trim();
+          if (!ticketId) continue;
+          const createdDate = parsed?.createdAt ? new Date(parsed.createdAt) : setting.createdAt;
+          const updatedDate = parsed?.updatedAt ? new Date(parsed.updatedAt) : setting.updatedAt;
+          const orderCreatedDate = parsed?.orderCreatedAt ? new Date(parsed.orderCreatedAt) : null;
+          await prisma.supportTicket.upsert({
+            where: { id: ticketId },
+            update: {},
+            create: {
+              id: ticketId,
+              type: String(parsed?.type || (parsed?.category === "SUGGESTION" ? "SUGGESTION" : parsed?.category === "TECHNICAL" ? "TECHNICAL" : parsed?.category === "ORDER_ISSUE" ? "ORDER_ISSUE" : "COMPLAINT")),
+              category: String(parsed?.category || "GENERAL"),
+              categoryLabel: parsed?.categoryLabel ? String(parsed.categoryLabel) : null,
+              subject: String(parsed?.subject || "بلاغ دعم فني"),
+              message: String(parsed?.message || ""),
+              status: String(parsed?.status || "OPEN"),
+              adminNotes: parsed?.adminNotes ? String(parsed.adminNotes) : null,
+              branchNotes: parsed?.branchNotes ? String(parsed.branchNotes) : null,
+              userId: parsed?.userId ? String(parsed.userId) : null,
+              userName: parsed?.userName ? String(parsed.userName) : null,
+              userPhone: parsed?.userPhone ? String(parsed.userPhone) : null,
+              branchId: parsed?.branchId ? String(parsed.branchId) : null,
+              branchName: parsed?.branchName ? String(parsed.branchName) : null,
+              orderNumber: parsed?.orderNumber ? String(parsed.orderNumber) : null,
+              orderTotal: parsed?.orderTotal !== undefined && parsed?.orderTotal !== null ? Number(parsed.orderTotal) : null,
+              orderStatus: parsed?.orderStatus ? String(parsed.orderStatus) : null,
+              orderCreatedAt: orderCreatedDate && !isNaN(orderCreatedDate.getTime()) ? orderCreatedDate : null,
+              attachmentUrl: parsed?.attachmentUrl ? String(parsed.attachmentUrl) : null,
+              createdAt: !isNaN(createdDate.getTime()) ? createdDate : new Date(),
+              updatedAt: !isNaN(updatedDate.getTime()) ? updatedDate : new Date(),
+            },
+          });
+          await prisma.systemSetting.delete({ where: { id: setting.id } }).catch(() => {});
+        } catch (ticketErr) {
+          console.warn(`[SupportTicket Migration] Skipped ${setting.key}:`, ticketErr);
+        }
+      }
+      if (legacyTicketSettings.length > 0) {
+        console.log(`[DB Auto-Sync] Migrated ${legacyTicketSettings.length} legacy support tickets to SupportTicket table.`);
+      }
+    } catch (migrationErr) {
+      console.warn("[SupportTicket Migration] Warning:", migrationErr);
+    }
 
     // تهيئة والتأكد من وجود حساب مدير مطعم منفصل لكل فرع بجانب حساب الكاشير واستقبال الطلبات
     try {
@@ -981,7 +1079,7 @@ server.listen(PORT, "0.0.0.0", () => {
 
   // فحص دوري كل 45 ثانية للطلبات المعلقة التي تجاوزت 5 دقائق دون قبول لإرسال إنذار عبر الواتساب
   import("./services/settings.service.js")
-    .then(({ checkAndSendUnacceptedOrdersWhatsAppAlerts, checkAndSendShiftClosingReports, checkAndSendDriverUnacceptedOrdersAlerts }) => {
+    .then(({ checkAndSendUnacceptedOrdersWhatsAppAlerts, checkAndSendShiftClosingReports, checkAndSendDriverUnacceptedOrdersAlerts, checkBranchSubscriptions }) => {
       setInterval(() => {
         checkAndSendUnacceptedOrdersWhatsAppAlerts().catch((err) => {
           console.error("[Scheduler] Unaccepted orders check error:", err);
@@ -998,6 +1096,16 @@ server.listen(PORT, "0.0.0.0", () => {
           console.error("[Scheduler] Shift closing reports check error:", err);
         });
       }, 60 * 1000);
+
+      // فحص اشتراكات المتاجر (التنبيه قبل 3 أيام والتعليق التلقائي عند الانتهاء) بعد الإقلاع بـ 20 ثانية وكل 30 دقيقة
+      setTimeout(() => {
+        checkBranchSubscriptions().catch(() => {});
+      }, 20 * 1000);
+      setInterval(() => {
+        checkBranchSubscriptions().catch((err) => {
+          console.error("[Scheduler] Branch subscriptions check error:", err);
+        });
+      }, 30 * 60 * 1000);
     })
     .catch((err) => {
       console.warn("[Scheduler] Could not start alert schedulers:", err);

@@ -5,8 +5,10 @@ import { AuthRequest } from "../../middleware/auth.js";
 import {
   notifyBranchNewOrder,
   notifyOrderStatusChanged,
+  notifyMenuItemAvailabilityChanged,
   isBranchOnline,
 } from "../../sockets/socketManager.js";
+import { restoreOrderStock } from "../../services/orderModify.helpers.js";
 import { getLoyaltySettings } from "../../services/settings.service.js";
 import { resolvePaymentProofMode } from "../../services/paymentMode.helpers.js";
 import { isOrderAcceptedByDriver } from "../../services/driver.service.js";
@@ -450,6 +452,35 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    // التحقق من توفر الكمية المتاحة للأصناف المقيدة بمخزون (وضع السوبر ماركت)
+    const requestedStockByItem = new Map<string, { qty: number; name: string; stockQuantity: number }>();
+    for (const itemData of orderItemsData) {
+      const dbItem = await prisma.menuItem.findUnique({
+        where: { id: itemData.menuItemId },
+        select: { id: true, name: true, stockQuantity: true },
+      });
+      if (dbItem && dbItem.stockQuantity !== null && dbItem.stockQuantity !== undefined) {
+        const prev = requestedStockByItem.get(dbItem.id);
+        const nextQty = (prev ? prev.qty : 0) + itemData.quantity;
+        requestedStockByItem.set(dbItem.id, {
+          qty: nextQty,
+          name: dbItem.name,
+          stockQuantity: dbItem.stockQuantity,
+        });
+      }
+    }
+    for (const entry of requestedStockByItem.values()) {
+      if (entry.qty > entry.stockQuantity) {
+        res.status(400).json({
+          error:
+            entry.stockQuantity <= 0
+              ? `عذراً، نفدت الكمية المتاحة من "${entry.name}"`
+              : `الكمية المطلوبة من "${entry.name}" (${entry.qty}) أكبر من المتاح حالياً (${entry.stockQuantity} فقط)`,
+        });
+        return;
+      }
+    }
+
     let calculatedDeliveryFee = 0;
     if (orderType === "DELIVERY") {
       if (isUsingCustomZone) {
@@ -673,7 +704,7 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
 
     const pickupPin = crypto.randomInt(1000, 10000).toString();
 
-    const { order, updatedUser } = await prisma.$transaction(async (tx) => {
+    const { order, updatedUser, depletedItemIds } = await prisma.$transaction(async (tx) => {
       const duplicateOrder = await tx.order.findFirst({
         where: {
           userId,
@@ -686,6 +717,28 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
       });
       if (duplicateOrder) {
         throw new Error("DUPLICATE_ORDER_SUBMISSION");
+      }
+
+      const localDepletedIds: string[] = [];
+      for (const [stockItemId, stockEntry] of requestedStockByItem.entries()) {
+        const dec = await tx.menuItem.updateMany({
+          where: { id: stockItemId, stockQuantity: { gte: stockEntry.qty } },
+          data: { stockQuantity: { decrement: stockEntry.qty } },
+        });
+        if (dec.count === 0) {
+          throw new Error(`INSUFFICIENT_STOCK:${stockEntry.name}`);
+        }
+        const afterStock = await tx.menuItem.findUnique({
+          where: { id: stockItemId },
+          select: { id: true, stockQuantity: true, isAvailable: true },
+        });
+        if (afterStock && afterStock.stockQuantity !== null && afterStock.stockQuantity <= 0 && afterStock.isAvailable) {
+          await tx.menuItem.update({
+            where: { id: stockItemId },
+            data: { isAvailable: false },
+          });
+          localDepletedIds.push(stockItemId);
+        }
       }
 
       if (verifiedPromoId && verifiedPromoCode) {
@@ -834,10 +887,18 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
 
       await recordFlashDealsConsumption(orderItemsData, verifiedPromoCode, branchId, tx);
 
-      return { order: createdOrder, updatedUser: userAfterWallet };
+      return { order: createdOrder, updatedUser: userAfterWallet, depletedItemIds: localDepletedIds };
     });
 
     notifyBranchNewOrder(branchId, order);
+    for (const depletedItemId of depletedItemIds) {
+      notifyMenuItemAvailabilityChanged(branchId, {
+        type: "ITEM",
+        id: depletedItemId,
+        isAvailable: false,
+        unavailableUntil: null,
+      });
+    }
 
     const sanitizedCustomerOrder = {
       ...order,
@@ -863,6 +924,11 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
     }
     if (error?.message === "FLASH_DEAL_EXHAUSTED") {
       res.status(400).json({ error: "عذراً، نفدت كمية عرض الفلاش المتاحة أثناء معالجة طلبك ⌛" });
+      return;
+    }
+    if (typeof error?.message === "string" && error.message.startsWith("INSUFFICIENT_STOCK:")) {
+      const itemName = error.message.slice("INSUFFICIENT_STOCK:".length);
+      res.status(400).json({ error: `عذراً، نفدت أو لا تكفي الكمية المتاحة من "${itemName}"` });
       return;
     }
     if (error?.message === "INSUFFICIENT_WALLET_BALANCE") {
@@ -1107,7 +1173,7 @@ router.put("/orders/:id/cancel", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const { updated, updatedUser } = await prisma.$transaction(async (tx) => {
+    const { updated, updatedUser, restoredStockItemIds } = await prisma.$transaction(async (tx) => {
       const claim = await tx.order.updateMany({
         where: { id, userId, status: "PENDING" },
         data: {
@@ -1126,6 +1192,7 @@ router.put("/orders/:id/cancel", async (req: AuthRequest, res: Response) => {
       });
 
       await restoreFlashDealsForOrder(id, tx);
+      const reEnabledIds = await restoreOrderStock(id, tx);
 
       let refundedUser = null;
       const currentUser = await tx.user.findUnique({ where: { id: userId } });
@@ -1164,10 +1231,18 @@ router.put("/orders/:id/cancel", async (req: AuthRequest, res: Response) => {
         }
       }
 
-      return { updated: updatedOrder, updatedUser: refundedUser };
+      return { updated: updatedOrder, updatedUser: refundedUser, restoredStockItemIds: reEnabledIds };
     });
 
     notifyOrderStatusChanged(id, order.branchId, updated);
+    for (const reEnabledId of restoredStockItemIds) {
+      notifyMenuItemAvailabilityChanged(order.branchId, {
+        type: "ITEM",
+        id: reEnabledId,
+        isAvailable: true,
+        unavailableUntil: null,
+      });
+    }
 
     res.json({ success: true, order: updated, user: updatedUser });
   } catch (error: any) {

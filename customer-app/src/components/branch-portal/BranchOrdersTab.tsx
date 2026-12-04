@@ -27,6 +27,7 @@ interface BranchOrdersTabProps {
   onOpenAssignDriver: (order: any) => void;
   onSelectOrderDetails: (order: any) => void;
   onOpenEditDeliveryZone: (order: any) => void;
+  onOpenModifyItems?: (order: any) => void;
 }
 
 export const BranchOrdersTab: React.FC<BranchOrdersTabProps> = ({
@@ -43,6 +44,7 @@ export const BranchOrdersTab: React.FC<BranchOrdersTabProps> = ({
   onOpenAssignDriver,
   onSelectOrderDetails,
   onOpenEditDeliveryZone,
+  onOpenModifyItems,
 }) => {
   return (
     <div className="space-y-4">
@@ -312,6 +314,18 @@ export const BranchOrdersTab: React.FC<BranchOrdersTabProps> = ({
                 {/* Button to propose custom add-on / adjust bill & adjust delivery zone */}
                 {(isPending || isAccepted || isReady) && (
                   <div className="space-y-1.5">
+                    {onOpenModifyItems && ['PENDING', 'ACCEPTED', 'PREPARING'].includes(order.status) && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenModifyItems(order)}
+                        className="w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-black transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                        title="حذف صنف نفد أو استبداله بصنف آخر أو تعديل الكميات"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                        <span>تعديل الأصناف / صنف نفد ✏️</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => onOpenProposeAddon(order)}

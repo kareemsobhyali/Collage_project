@@ -211,6 +211,16 @@ export const MarketStorefrontView: React.FC<MarketStorefrontViewProps> = ({
                 <span>عرض</span>
               </span>
             )}
+
+            {item.stockQuantity !== null && item.stockQuantity !== undefined && item.stockQuantity <= 10 && (
+              <span
+                className={`absolute bottom-2 right-2 z-10 px-2 py-0.5 rounded-lg backdrop-blur-md text-white text-[10px] font-black ${
+                  item.stockQuantity <= 0 ? 'bg-rose-600/95' : 'bg-amber-600/90'
+                }`}
+              >
+                {item.stockQuantity <= 0 ? 'نفدت الكمية' : `متبقي ${item.stockQuantity} فقط`}
+              </span>
+            )}
           </div>
 
           {subtitleTag && (

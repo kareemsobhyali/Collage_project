@@ -135,6 +135,7 @@ export const OrderDetailedTicketView: React.FC<any> = ({
   handleOpenReturnModal,
   handleUpdateStatus,
   handleOpenEditZoneModal,
+  setModifyingItemsOrder,
 }) => {
         const dOrder = detailedOrder;
         const isPending = dOrder.status === 'PENDING';
@@ -953,6 +954,17 @@ export const OrderDetailedTicketView: React.FC<any> = ({
                 <div className="flex items-center gap-2 flex-wrap justify-end flex-1 sm:flex-none">
                   {isPending && (
                     <>
+                      {setModifyingItemsOrder && (
+                        <button
+                          type="button"
+                          onClick={() => setModifyingItemsOrder(dOrder)}
+                          className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-black transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                          title="تعديل الأصناف / حذف أو استبدال صنف نفد"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                          <span>تعديل الأصناف</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -986,6 +998,17 @@ export const OrderDetailedTicketView: React.FC<any> = ({
 
                   {isPreparing && (
                     <div className="flex items-center gap-2 flex-wrap">
+                      {setModifyingItemsOrder && (
+                        <button
+                          type="button"
+                          onClick={() => setModifyingItemsOrder(dOrder)}
+                          className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-black transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                          title="تعديل الأصناف / حذف أو استبدال صنف نفد"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                          <span>تعديل الأصناف</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

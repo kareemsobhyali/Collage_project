@@ -23,11 +23,12 @@ import { API_BASE_URL, api, getFullImageUrl } from '../services/api';
 import { BranchPortalLoginView } from './branch-portal/BranchPortalLoginView';
 import { BranchOverviewTab } from './branch-portal/BranchOverviewTab';
 import { BranchOrdersTab } from './branch-portal/BranchOrdersTab';
-import { BranchMenuAndModifiersTab } from './branch-portal/BranchMenuAndModifiersTab';
-import { BranchMarketingAndCrmTabs } from './branch-portal/BranchMarketingAndCrmTabs';
-import { BranchSettingsAndFinanceTabs } from './branch-portal/BranchSettingsAndFinanceTabs';
-import { BranchWhatsAppTab } from './branch-portal/BranchWhatsAppTab';
+const BranchMenuAndModifiersTab = React.lazy(() => import('./branch-portal/BranchMenuAndModifiersTab').then(m => ({ default: m.BranchMenuAndModifiersTab })));
+const BranchMarketingAndCrmTabs = React.lazy(() => import('./branch-portal/BranchMarketingAndCrmTabs').then(m => ({ default: m.BranchMarketingAndCrmTabs })));
+const BranchSettingsAndFinanceTabs = React.lazy(() => import('./branch-portal/BranchSettingsAndFinanceTabs').then(m => ({ default: m.BranchSettingsAndFinanceTabs })));
+const BranchWhatsAppTab = React.lazy(() => import('./branch-portal/BranchWhatsAppTab').then(m => ({ default: m.BranchWhatsAppTab })));
 import { BranchPortalModals } from './branch-portal/BranchPortalModals';
+import { BranchOrderModifyModal } from './branch-portal/BranchOrderModifyModal';
 
 export interface BranchPortalProps {
   onLogout?: () => void;
@@ -152,6 +153,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
 
   // Propose Custom Add-on / Bill Adjustment Modal
   const [proposingAddonOrder, setProposingAddonOrder] = useState<any | null>(null);
+  const [modifyingItemsOrder, setModifyingItemsOrder] = useState<any | null>(null);
   const [addonName, setAddonName] = useState('');
   const [addonPrice, setAddonPrice] = useState('');
   const [addonNote, setAddonNote] = useState('');
@@ -189,6 +191,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [itemImageUrl, setItemImageUrl] = useState('');
   const [itemIsDeal, setItemIsDeal] = useState(false);
   const [itemOriginalPrice, setItemOriginalPrice] = useState('');
+  const [itemStockQuantity, setItemStockQuantity] = useState('');
   const [itemSizes, setItemSizes] = useState<{ name: string; price: number }[]>([]);
   const [savingItem, setSavingItem] = useState(false);
 
@@ -965,6 +968,12 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         categoryId: itemCategoryId,
         isDeal: itemIsDeal,
         originalPrice: itemIsDeal ? parseFloat(itemOriginalPrice) || null : null,
+        stockQuantity:
+          editStoreDisplayMode === 'MARKET'
+            ? itemStockQuantity.trim() === ''
+              ? null
+              : Math.max(0, Math.floor(Number(itemStockQuantity) || 0))
+            : undefined,
         sizes: itemSizes.filter((s) => s.name.trim() && s.price >= 0),
       };
 
@@ -1451,9 +1460,11 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
             }}
             onSelectOrderDetails={(order) => setSelectedOrderDetails(order)}
             onOpenEditDeliveryZone={handleOpenEditDeliveryZone}
+            onOpenModifyItems={(order) => setModifyingItemsOrder(order)}
           />
         )}
 
+        <React.Suspense fallback={<div className="py-12 text-center text-xs font-bold text-slate-400">جاري تحميل القسم...</div>}>
         {(activeTab === 'MENU' || activeTab === 'MODIFIERS') && (
           <BranchMenuAndModifiersTab
             activeTab={activeTab}
@@ -1475,6 +1486,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
               setItemCategoryId(categories[0]?.id || '');
               setItemIsDeal(false);
               setItemOriginalPrice('');
+              setItemStockQuantity('');
               setItemSizes([]);
               setShowItemModal(true);
             }}
@@ -1488,6 +1500,11 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
               setItemCategoryId(item.categoryId || '');
               setItemIsDeal(Boolean(item.isDeal));
               setItemOriginalPrice(String(item.originalPrice ?? ''));
+              setItemStockQuantity(
+                item.stockQuantity !== null && item.stockQuantity !== undefined
+                  ? String(item.stockQuantity)
+                  : ''
+              );
               setItemSizes(item.sizes || []);
               setShowItemModal(true);
             }}
@@ -1623,6 +1640,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         {activeTab === 'WHATSAPP' && (
           <BranchWhatsAppTab branchName={branch.name} />
         )}
+        </React.Suspense>
       </main>
 
       {/* Modals Section */}
@@ -1671,6 +1689,8 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         setItemIsDeal={setItemIsDeal}
         itemOriginalPrice={itemOriginalPrice}
         setItemOriginalPrice={setItemOriginalPrice}
+        itemStockQuantity={itemStockQuantity}
+        setItemStockQuantity={setItemStockQuantity}
         savingItem={savingItem}
         onSaveItemSubmit={handleSaveItemSubmit}
         storeDisplayMode={editStoreDisplayMode}
@@ -1745,6 +1765,21 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         setSaveManualZoneToBranch={setSaveManualZoneToBranch}
         savingOrderZone={savingOrderZone}
         onSaveOrderDeliveryZone={handleSaveOrderDeliveryZone}
+      />
+
+      <BranchOrderModifyModal
+        order={modifyingItemsOrder}
+        categories={categories}
+        onClose={() => setModifyingItemsOrder(null)}
+        onSuccess={(updatedOrder) => {
+          if (updatedOrder) {
+            setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+            if (selectedOrderDetails?.id === updatedOrder.id) {
+              setSelectedOrderDetails(updatedOrder);
+            }
+          }
+          loadBranchData();
+        }}
       />
     </div>
   );

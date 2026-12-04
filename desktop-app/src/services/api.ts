@@ -336,6 +336,32 @@ export const api = {
     return data;
   },
 
+  // تعديل أصناف الطلب النشط عند نفاد صنف (حذف / تعديل الكمية / استبدال)
+  async modifyOrderItems(
+    orderId: string,
+    payload: {
+      actions: Array<{
+        type: 'REMOVE' | 'UPDATE_QTY' | 'REPLACE';
+        orderItemId: string;
+        quantity?: number;
+        markUnavailable?: boolean;
+        markOriginalUnavailable?: boolean;
+        replacementMenuItemId?: string;
+        replacementSizeName?: string | null;
+      }>;
+      reason?: string;
+    }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/branch/orders/${orderId}/modify-items`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تعديل أصناف الطلب');
+    return data;
+  },
+
   // 4. المنيو
   async getMenu() {
     const res = await fetch(`${API_BASE_URL}/branch/menu`, {

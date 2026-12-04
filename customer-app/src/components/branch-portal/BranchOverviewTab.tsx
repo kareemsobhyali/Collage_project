@@ -142,6 +142,85 @@ export const BranchOverviewTab: React.FC<BranchOverviewTabProps> = ({
         </div>
       </div>
 
+      {/* 1.5 Read-Only Store Subscription Status Card */}
+      {(() => {
+        const subStatus = branch?.subscriptionStatus;
+        const plan = branch?.subscriptionPlan || 'FREE';
+        const planNames: Record<string, string> = {
+          FREE: 'تجريبي / مجاني',
+          MONTHLY: 'باقة شهرية',
+          QUARTERLY: 'باقة ربع سنوية',
+          YEARLY: 'باقة سنوية',
+          COMMISSION: 'نظام العمولة',
+          CUSTOM: 'باقة مخصصة',
+        };
+        const expiresAt = branch?.subscriptionExpiresAt ? new Date(branch.subscriptionExpiresAt) : null;
+        const status = subStatus?.status || (expiresAt ? (expiresAt.getTime() <= Date.now() ? 'EXPIRED' : 'ACTIVE') : 'UNLIMITED');
+        const daysLeft = subStatus?.daysRemaining;
+        const isWarn = status === 'EXPIRING_SOON' || status === 'EXPIRED';
+
+        return (
+          <div
+            className={`rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 ${
+              status === 'EXPIRED'
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : status === 'EXPIRING_SOON'
+                  ? 'bg-amber-50 border-amber-300 text-amber-900'
+                  : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`p-2.5 rounded-xl shrink-0 ${
+                  status === 'EXPIRED'
+                    ? 'bg-rose-100 text-rose-700'
+                    : status === 'EXPIRING_SOON'
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-purple-50 text-purple-700'
+                }`}
+              >
+                <Award className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-xs font-black flex items-center gap-2 flex-wrap">
+                  <span>اشتراك المتجر: {planNames[plan] || plan}</span>
+                  {status === 'UNLIMITED' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      مفتوح بدون تاريخ انتهاء
+                    </span>
+                  )}
+                  {status === 'ACTIVE' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      ساري • متبقي {daysLeft} يوم
+                    </span>
+                  )}
+                  {status === 'EXPIRING_SOON' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-200 text-amber-950 font-black animate-pulse">
+                      ⚠️ قرب الانتهاء • متبقي {daysLeft} {daysLeft === 1 ? 'يوم' : 'أيام'}
+                    </span>
+                  )}
+                  {status === 'EXPIRED' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-rose-200 text-rose-950 font-black">
+                      ⛔ منتهي — يرجى التواصل للتجديد
+                    </span>
+                  )}
+                  {Number(branch?.commissionRate || 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200">
+                      عمولة المنصة: {branch.commissionRate}%
+                    </span>
+                  )}
+                </div>
+                <p className={`text-[11px] mt-0.5 ${isWarn ? 'font-bold' : 'text-slate-500'}`}>
+                  {expiresAt
+                    ? `تاريخ الانتهاء: ${expiresAt.toLocaleDateString('ar-EG')} • ${branch?.subscriptionAutoSuspend !== false ? 'يتم إرسال تنبيه قبل التجديد بـ 3 أيام وتعليق تلقائي عند الانتهاء' : 'بدون إيقاف تلقائي'}`
+                    : 'الحساب مفعّل على نظام المنصة دون مدة انتهاء محددة'}
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 2. Key Metrics Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white p-4 rounded-3xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all space-y-1">
@@ -437,6 +516,85 @@ export const BranchOverviewTab: React.FC<BranchOverviewTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 1.5 Read-Only Store Subscription Status Card */}
+      {(() => {
+        const subStatus = branch?.subscriptionStatus;
+        const plan = branch?.subscriptionPlan || 'FREE';
+        const planNames: Record<string, string> = {
+          FREE: 'تجريبي / مجاني',
+          MONTHLY: 'باقة شهرية',
+          QUARTERLY: 'باقة ربع سنوية',
+          YEARLY: 'باقة سنوية',
+          COMMISSION: 'نظام العمولة',
+          CUSTOM: 'باقة مخصصة',
+        };
+        const expiresAt = branch?.subscriptionExpiresAt ? new Date(branch.subscriptionExpiresAt) : null;
+        const status = subStatus?.status || (expiresAt ? (expiresAt.getTime() <= Date.now() ? 'EXPIRED' : 'ACTIVE') : 'UNLIMITED');
+        const daysLeft = subStatus?.daysRemaining;
+        const isWarn = status === 'EXPIRING_SOON' || status === 'EXPIRED';
+
+        return (
+          <div
+            className={`rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 ${
+              status === 'EXPIRED'
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : status === 'EXPIRING_SOON'
+                  ? 'bg-amber-50 border-amber-300 text-amber-900'
+                  : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`p-2.5 rounded-xl shrink-0 ${
+                  status === 'EXPIRED'
+                    ? 'bg-rose-100 text-rose-700'
+                    : status === 'EXPIRING_SOON'
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-purple-50 text-purple-700'
+                }`}
+              >
+                <Award className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-xs font-black flex items-center gap-2 flex-wrap">
+                  <span>اشتراك المتجر: {planNames[plan] || plan}</span>
+                  {status === 'UNLIMITED' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      مفتوح بدون تاريخ انتهاء
+                    </span>
+                  )}
+                  {status === 'ACTIVE' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      ساري • متبقي {daysLeft} يوم
+                    </span>
+                  )}
+                  {status === 'EXPIRING_SOON' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-200 text-amber-950 font-black animate-pulse">
+                      ⚠️ قرب الانتهاء • متبقي {daysLeft} {daysLeft === 1 ? 'يوم' : 'أيام'}
+                    </span>
+                  )}
+                  {status === 'EXPIRED' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-rose-200 text-rose-950 font-black">
+                      ⛔ منتهي — يرجى التواصل للتجديد
+                    </span>
+                  )}
+                  {Number(branch?.commissionRate || 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-indigo-50 text-indigo-800 border border-indigo-200">
+                      عمولة المنصة: {branch.commissionRate}%
+                    </span>
+                  )}
+                </div>
+                <p className={`text-[11px] mt-0.5 ${isWarn ? 'font-bold' : 'text-slate-500'}`}>
+                  {expiresAt
+                    ? `تاريخ الانتهاء: ${expiresAt.toLocaleDateString('ar-EG')} • ${branch?.subscriptionAutoSuspend !== false ? 'يتم إرسال تنبيه قبل التجديد بـ 3 أيام وتعليق تلقائي عند الانتهاء' : 'بدون إيقاف تلقائي'}`
+                    : 'الحساب مفعّل على نظام المنصة دون مدة انتهاء محددة'}
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

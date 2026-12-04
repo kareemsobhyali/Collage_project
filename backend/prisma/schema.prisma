@@ -76,6 +76,14 @@ model Branch {
   requireCustomerVerification Boolean?             // null = اتباع إعداد المنصة العام | true = تفعيل التحقق للمتجر | false = إيقاف التحقق للمتجر
   storeDisplayMode            String                @default("RESTAURANT") // "RESTAURANT" | "MARKET"
   settingsPassword           String?               // رمز أو كلمة مرور قفل لوحة تحكم وإعدادات الفرع (يحددها الأدمن)
+  subscriptionPlan           String                @default("FREE") // FREE | MONTHLY | QUARTERLY | YEARLY | COMMISSION | CUSTOM
+  subscriptionPrice          Float                 @default(0.0)
+  commissionRate             Float                 @default(0.0)
+  subscriptionStartsAt       DateTime?
+  subscriptionExpiresAt      DateTime?
+  subscriptionAutoSuspend    Boolean               @default(true)
+  subscriptionReminderSentAt DateTime?
+  subscriptionNotes          String?
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
   users             BranchUser[]
@@ -92,6 +100,7 @@ model Branch {
 
   @@index([isActive])
   @@index([operationalStatus])
+  @@index([subscriptionExpiresAt])
 }
 
 model BranchUser {
@@ -160,6 +169,7 @@ model MenuItem {
   isAvailable        Boolean                 @default(true)
   unavailableUntil   DateTime?               // موعد إعادة التفعيل التلقائي في حال النفاد المؤقت
   isDeal             Boolean                 @default(false)         // تمييز الصنف كعرض خاص / صفقة
+  stockQuantity      Int?                    // null = مخزون غير محدود | رقم >= 0 = الكمية المتاحة للسوبر ماركت
   comboItems         String?                 // JSON: عروض كومبو أو مكملات مقترحة
   sizes              ItemSize[]
   modifierGroupLinks ItemModifierGroupLink[]
@@ -574,7 +584,32 @@ model SmsMessageLog {
   @@index([deviceId])
 }
 
+model SupportTicket {
+  id             String    @id
+  type           String    @default("COMPLAINT") // COMPLAINT | SUGGESTION | TECHNICAL | ORDER_ISSUE
+  category       String    @default("GENERAL")
+  categoryLabel  String?
+  subject        String
+  message        String    @db.Text
+  status         String    @default("OPEN") // OPEN | IN_PROGRESS | RESOLVED | CLOSED
+  adminNotes     String?   @db.Text
+  branchNotes    String?   @db.Text
+  userId         String?
+  userName       String?
+  userPhone      String?
+  branchId       String?
+  branchName     String?
+  orderNumber    String?
+  orderTotal     Float?
+  orderStatus    String?
+  orderCreatedAt DateTime?
+  attachmentUrl  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-
-
+  @@index([branchId])
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
 

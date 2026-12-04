@@ -8,33 +8,54 @@ import {
   notifyOrderAddonProposed,
   notifyDriverAssigned,
   notifyDriverUnassigned,
-  notifyUserUpdated
+  notifyUserUpdated,
+  notifyMenuItemAvailabilityChanged
 } from "../../sockets/socketManager.js";
 import { awardLoyaltyPointsIfCompleted, activateWheelPrizeIfCompleted, sendOrderCancellationWhatsAppAlert } from "../../services/settings.service.js";
 import { canDriverServeBranch, isOrderAcceptedByDriver, clearOrderAcceptedByDriver } from "../../services/driver.service.js";
 import { restoreFlashDealsForOrder } from "../../services/flashDeal.service.js";
+import { restoreOrderStock, recalculateModifiedOrderTotals } from "../../services/orderModify.helpers.js";
 import { findBestSmartDriverForBranch } from "../../services/dispatch.service.js";
 import {
   sanitizeZoneNameForMatch,
   stripCustomDeliveryZonePrefix,
   recalculateOrderTotalForDeliveryFee,
 } from "../customer/customer.helpers.js";
+import { parsePaginationParams, setPaginationHeaders } from "../../utils/pagination.helpers.js";
 
 const router = Router();
 
 router.use(authenticateBranch);
 
-// 16. جلب طلبات الفرع (شامل عدد طلبات العميل وملاحظات المطعم وحالة الحظر)
+// 16. جلب طلبات الفرع (شامل عدد طلبات العميل وملاحظات المطعم وحالة الحظر مع دعم التصفح والبحث اختيارياً)
 router.get("/orders", async (req: AuthRequest, res: Response) => {
   try {
     const branchId = req.branch!.branchId;
     const { status } = req.query;
+    const { paginated, page, limit, skip, search } = parsePaginationParams(req.query as Record<string, any>);
+
+    const whereClause: any = {
+      branchId,
+      ...(status ? { status: String(status) } : {}),
+    };
+
+    if (search) {
+      const parsedOrderNum = parseInt(search.replace(/^#/, ""), 10);
+      whereClause.OR = [
+        { customerName: { contains: search, mode: "insensitive" } },
+        { customerPhone: { contains: search, mode: "insensitive" } },
+        { addressText: { contains: search, mode: "insensitive" } },
+        ...(!isNaN(parsedOrderNum) ? [{ orderNumber: parsedOrderNum }] : []),
+      ];
+    }
+
+    if (paginated) {
+      const totalCount = await prisma.order.count({ where: whereClause });
+      setPaginationHeaders(res, totalCount, page, limit);
+    }
 
     const orders = await prisma.order.findMany({
-      where: {
-        branchId,
-        status: status ? String(status) : undefined,
-      },
+      where: whereClause,
       include: {
         items: true,
         user: {
@@ -54,6 +75,7 @@ router.get("/orders", async (req: AuthRequest, res: Response) => {
         },
       },
       orderBy: { createdAt: "desc" },
+      ...(paginated ? { skip, take: limit } : {}),
     });
 
     const branchCrmRecords = await prisma.branchBlockedCustomer.findMany({
@@ -196,6 +218,7 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
     }
 
     let updatedOrder: any;
+    let restoredStockItemIds: string[] = [];
     if (status === "REJECTED" && existingOrder.status !== "REJECTED") {
       updatedOrder = await prisma.$transaction(async (tx) => {
         if (existingOrder.wheelReward) {
@@ -223,6 +246,8 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
         if (claim.count === 0) {
           throw new Error("ORDER_ALREADY_REJECTED");
         }
+
+        restoredStockItemIds = await restoreOrderStock(id, tx);
 
         if (compensationDetails?.type === "POINTS") {
           await tx.user.update({
@@ -313,6 +338,14 @@ router.put("/orders/:id/status", async (req: AuthRequest, res: Response) => {
       }
 
       sendOrderCancellationWhatsAppAlert(id, (req.body.reason || req.body.notes || "").trim()).catch(() => {});
+      for (const reEnabledItemId of restoredStockItemIds) {
+        notifyMenuItemAvailabilityChanged(branchId, {
+          type: "ITEM",
+          id: reEnabledItemId,
+          isAvailable: true,
+          unavailableUntil: null,
+        });
+      }
     } else {
       updatedOrder = await prisma.order.update({
         where: { id },
@@ -781,6 +814,320 @@ router.post("/orders/:id/confirm-return-from-driver", async (req: AuthRequest, r
   } catch (error) {
     console.error("Confirm return from driver error:", error);
     res.status(500).json({ error: "فشل استلام الطلب من الطيار" });
+  }
+});
+
+// 27. تعديل أصناف الطلب النشط من الكاشير عند نفاد صنف (حذف / تعديل الكمية / استبدال بصنف آخر)
+router.put("/orders/:id/modify-items", async (req: AuthRequest, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const branchId = req.branch!.branchId;
+    const { actions, reason } = req.body as {
+      actions?: Array<{
+        type: "REMOVE" | "UPDATE_QTY" | "REPLACE";
+        orderItemId: string;
+        quantity?: number;
+        markUnavailable?: boolean;
+        markOriginalUnavailable?: boolean;
+        replacementMenuItemId?: string;
+        replacementSizeName?: string | null;
+      }>;
+      reason?: string;
+    };
+
+    if (!Array.isArray(actions) || actions.length === 0) {
+      res.status(400).json({ error: "يرجى تحديد إجراء واحد على الأقل لتعديل الطلب" });
+      return;
+    }
+
+    const existingOrder = await prisma.order.findFirst({
+      where: { id, branchId },
+      include: { items: true },
+    });
+    if (!existingOrder) {
+      res.status(404).json({ error: "الطلب غير موجود أو لا يتبع هذا الفرع" });
+      return;
+    }
+
+    if (!["PENDING", "ACCEPTED", "PREPARING"].includes(existingOrder.status)) {
+      res.status(400).json({
+        error: "يمكن تعديل أصناف الطلب فقط أثناء حالات الانتظار أو القبول أو التجهيز",
+      });
+      return;
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const orderItems = await tx.orderItem.findMany({
+        where: { orderId: id },
+      });
+      const itemMap = new Map(orderItems.map((it) => [it.id, it]));
+      const changeLogs: string[] = [];
+      const availabilityChanges: Array<{ id: string; isAvailable: boolean }> = [];
+
+      const restoreItemStock = async (menuItemId: string | null, qty: number) => {
+        if (!menuItemId || qty <= 0) return;
+        const mi = await tx.menuItem.findUnique({
+          where: { id: menuItemId },
+          select: { id: true, stockQuantity: true, isAvailable: true, unavailableUntil: true },
+        });
+        if (!mi || mi.stockQuantity === null || mi.stockQuantity === undefined) return;
+        const reEnable = mi.stockQuantity === 0 && !mi.isAvailable && !mi.unavailableUntil;
+        await tx.menuItem.update({
+          where: { id: menuItemId },
+          data: {
+            stockQuantity: { increment: qty },
+            ...(reEnable ? { isAvailable: true } : {}),
+          },
+        });
+        if (reEnable) availabilityChanges.push({ id: menuItemId, isAvailable: true });
+      };
+
+      const deductItemStock = async (menuItemId: string, itemName: string, qty: number) => {
+        if (qty <= 0) return;
+        const mi = await tx.menuItem.findUnique({
+          where: { id: menuItemId },
+          select: { id: true, stockQuantity: true },
+        });
+        if (!mi || mi.stockQuantity === null || mi.stockQuantity === undefined) return;
+        const dec = await tx.menuItem.updateMany({
+          where: { id: menuItemId, stockQuantity: { gte: qty } },
+          data: { stockQuantity: { decrement: qty } },
+        });
+        if (dec.count === 0) {
+          throw new Error(`INSUFFICIENT_STOCK:${itemName}`);
+        }
+        const after = await tx.menuItem.findUnique({
+          where: { id: menuItemId },
+          select: { stockQuantity: true, isAvailable: true },
+        });
+        if (after && after.stockQuantity !== null && after.stockQuantity <= 0 && after.isAvailable) {
+          await tx.menuItem.update({
+            where: { id: menuItemId },
+            data: { isAvailable: false },
+          });
+          availabilityChanges.push({ id: menuItemId, isAvailable: false });
+        }
+      };
+
+      for (const act of actions) {
+        const target = itemMap.get(String(act.orderItemId));
+        if (!target) {
+          throw new Error("ORDER_ITEM_NOT_FOUND");
+        }
+
+        if (act.type === "REMOVE") {
+          await tx.orderItem.delete({ where: { id: target.id } });
+          itemMap.delete(target.id);
+          if (act.markUnavailable && target.menuItemId) {
+            await tx.menuItem.updateMany({
+              where: { id: target.menuItemId, branchId },
+              data: { isAvailable: false },
+            });
+            availabilityChanges.push({ id: target.menuItemId, isAvailable: false });
+          } else {
+            await restoreItemStock(target.menuItemId, target.quantity);
+          }
+          changeLogs.push(`حذف: ${target.itemName}`);
+        } else if (act.type === "UPDATE_QTY") {
+          const nextQty = Math.floor(Number(act.quantity));
+          if (!Number.isFinite(nextQty) || nextQty < 1 || nextQty > 100) {
+            throw new Error("INVALID_QUANTITY");
+          }
+          const delta = nextQty - target.quantity;
+          if (delta > 0 && target.menuItemId) {
+            await deductItemStock(target.menuItemId, target.itemName, delta);
+          } else if (delta < 0) {
+            await restoreItemStock(target.menuItemId, Math.abs(delta));
+          }
+          const nextTotalPrice = Number((target.unitPrice * nextQty).toFixed(2));
+          const updatedItem = await tx.orderItem.update({
+            where: { id: target.id },
+            data: {
+              quantity: nextQty,
+              totalPrice: nextTotalPrice,
+            },
+          });
+          itemMap.set(target.id, updatedItem);
+          if (delta !== 0) {
+            changeLogs.push(`تعديل كمية ${target.itemName} (${target.quantity} -> ${nextQty})`);
+          }
+        } else if (act.type === "REPLACE") {
+          const repId = String(act.replacementMenuItemId || "").trim();
+          if (!repId) {
+            throw new Error("REPLACEMENT_REQUIRED");
+          }
+          const repMenuItem = await tx.menuItem.findFirst({
+            where: { id: repId, branchId },
+            include: { sizes: true },
+          });
+          if (!repMenuItem || !repMenuItem.isAvailable) {
+            throw new Error("REPLACEMENT_UNAVAILABLE");
+          }
+
+          let repUnitPrice = repMenuItem.basePrice;
+          let repSizeName: string | null = act.replacementSizeName ? String(act.replacementSizeName).trim() : null;
+          if (repMenuItem.sizes.length > 0) {
+            const matchedSize = repSizeName
+              ? repMenuItem.sizes.find((s) => s.name === repSizeName)
+              : repMenuItem.sizes[0];
+            if (!matchedSize) {
+              throw new Error("REPLACEMENT_SIZE_INVALID");
+            }
+            repUnitPrice = matchedSize.price;
+            repSizeName = matchedSize.name;
+          } else {
+            repSizeName = null;
+          }
+
+          const repQty = act.quantity !== undefined ? Math.floor(Number(act.quantity)) : target.quantity;
+          if (!Number.isFinite(repQty) || repQty < 1 || repQty > 100) {
+            throw new Error("INVALID_QUANTITY");
+          }
+
+          if (act.markOriginalUnavailable && target.menuItemId) {
+            await tx.menuItem.updateMany({
+              where: { id: target.menuItemId, branchId },
+              data: { isAvailable: false },
+            });
+            availabilityChanges.push({ id: target.menuItemId, isAvailable: false });
+          } else {
+            await restoreItemStock(target.menuItemId, target.quantity);
+          }
+
+          await deductItemStock(repMenuItem.id, repMenuItem.name, repQty);
+
+          const updatedItem = await tx.orderItem.update({
+            where: { id: target.id },
+            data: {
+              menuItemId: repMenuItem.id,
+              itemName: repMenuItem.name,
+              sizeName: repSizeName,
+              unitPrice: repUnitPrice,
+              quantity: repQty,
+              totalPrice: Number((repUnitPrice * repQty).toFixed(2)),
+              selectedModifiers: null,
+            },
+          });
+          itemMap.set(target.id, updatedItem);
+          changeLogs.push(`استبدال ${target.itemName} بـ ${repMenuItem.name}${repSizeName ? ` (${repSizeName})` : ""}`);
+        }
+      }
+
+      const remainingItems = await tx.orderItem.findMany({
+        where: { orderId: id },
+      });
+      if (remainingItems.length === 0) {
+        throw new Error("CANNOT_EMPTY_ORDER");
+      }
+
+      const promoRecord = existingOrder.promoCode
+        ? await tx.promoCode.findUnique({ where: { code: existingOrder.promoCode } })
+        : null;
+
+      const totals = recalculateModifiedOrderTotals({
+        items: remainingItems.map((it) => ({ unitPrice: it.unitPrice, quantity: it.quantity })),
+        deliveryFee: existingOrder.deliveryFee || 0,
+        promo: promoRecord,
+        existingDiscount: existingOrder.discount || 0,
+        existingWalletDiscount: existingOrder.walletDiscount || 0,
+      });
+
+      if (totals.walletRefundAmount > 0) {
+        await tx.user.update({
+          where: { id: existingOrder.userId },
+          data: { walletBalance: { increment: totals.walletRefundAmount } },
+        });
+      }
+
+      const cleanReason = reason ? String(reason).trim() : "";
+      const noteEntry = `[تعديل أصناف الطلب: ${changeLogs.join("، ") || "تحديث الفاتورة"}${cleanReason ? ` | السبب: ${cleanReason}` : ""}${totals.walletRefundAmount > 0 ? ` | استرداد للمحفظة: ${totals.walletRefundAmount} ج.م` : ""}]`;
+      const updatedNotes = existingOrder.notes ? `${existingOrder.notes} | ${noteEntry}` : noteEntry;
+
+      const updatedOrder = await tx.order.update({
+        where: { id },
+        data: {
+          subtotal: totals.subtotal,
+          discount: totals.discount,
+          walletDiscount: totals.walletDiscount,
+          total: totals.total,
+          notes: updatedNotes,
+        },
+        include: {
+          items: true,
+          branch: { select: { id: true, name: true, phone: true, address: true, logoUrl: true } },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              isBlocked: true,
+              restaurantNotes: true,
+              _count: { select: { orders: true } },
+            },
+          },
+          driver: { select: { id: true, name: true, phone: true } },
+        },
+      });
+
+      return {
+        updatedOrder,
+        walletRefundAmount: totals.walletRefundAmount,
+        availabilityChanges,
+      };
+    });
+
+    notifyOrderStatusChanged(id, branchId, result.updatedOrder);
+    for (const ch of result.availabilityChanges) {
+      notifyMenuItemAvailabilityChanged(branchId, {
+        type: "ITEM",
+        id: ch.id,
+        isAvailable: ch.isAvailable,
+        unavailableUntil: null,
+      });
+    }
+    if (result.walletRefundAmount > 0) {
+      const freshUser = await prisma.user.findUnique({
+        where: { id: existingOrder.userId },
+        select: { id: true, loyaltyPoints: true, walletBalance: true },
+      });
+      if (freshUser) {
+        notifyUserUpdated(existingOrder.userId, freshUser);
+      }
+    }
+
+    res.json({
+      success: true,
+      order: result.updatedOrder,
+      walletRefundAmount: result.walletRefundAmount,
+    });
+  } catch (error: any) {
+    if (error?.message === "CANNOT_EMPTY_ORDER") {
+      res.status(400).json({ error: "لا يمكن حذف جميع أصناف الطلب؛ يرجى إلغاء الطلب بدلاً من ذلك" });
+      return;
+    }
+    if (error?.message === "ORDER_ITEM_NOT_FOUND") {
+      res.status(404).json({ error: "أحد الأصناف المحددة غير موجود في الطلب" });
+      return;
+    }
+    if (error?.message === "INVALID_QUANTITY") {
+      res.status(400).json({ error: "الكمية يجب أن تكون بين 1 و 100" });
+      return;
+    }
+    if (error?.message === "REPLACEMENT_REQUIRED" || error?.message === "REPLACEMENT_UNAVAILABLE") {
+      res.status(400).json({ error: "الصنف البديل غير متاح أو غير صالح" });
+      return;
+    }
+    if (error?.message === "REPLACEMENT_SIZE_INVALID") {
+      res.status(400).json({ error: "حجم الصنف البديل غير صالح" });
+      return;
+    }
+    if (typeof error?.message === "string" && error.message.startsWith("INSUFFICIENT_STOCK:")) {
+      const itemName = error.message.slice("INSUFFICIENT_STOCK:".length);
+      res.status(400).json({ error: `الكمية المتاحة من "${itemName}" لا تكفي لتنفيذ هذا التعديل` });
+      return;
+    }
+    console.error("Modify branch order items error:", error);
+    res.status(500).json({ error: "فشل تعديل أصناف الطلب" });
   }
 });
 
