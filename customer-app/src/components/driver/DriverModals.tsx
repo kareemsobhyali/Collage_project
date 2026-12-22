@@ -214,12 +214,12 @@ export const DriverModals: React.FC<any> = ({
         </div>
       )}
 
-      {/* Full Order Details Modal for Driver */}
+      {/* Full-Screen Order Details View for Driver */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fadeIn overscroll-contain" dir="rtl">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl max-h-[90vh] flex flex-col overflow-hidden animate-slideUp overscroll-contain">
-            {/* Modal Header */}
-            <div className="px-4 py-3 sm:px-5 sm:py-3.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div className="fixed inset-0 z-50 flex flex-col bg-white w-full h-[100dvh] overflow-hidden animate-fadeIn overscroll-contain" dir="rtl">
+          <div className="bg-white w-full h-full flex flex-col overflow-hidden overscroll-contain">
+            {/* Sticky Header */}
+            <div className="px-3.5 py-3 sm:px-5 sm:py-3.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2 shrink-0 shadow-2xs">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"

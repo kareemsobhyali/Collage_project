@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -9,6 +9,8 @@ import {
   Gauge,
   Store,
   MapPin,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import {
   calculateDistanceMeters,
@@ -54,6 +56,24 @@ export const DriverRouteMap: React.FC<DriverRouteMapProps> = ({
   const driverMarkerRef = useRef<L.Marker | null>(null);
   const targetMarkerRef = useRef<L.Marker | null>(null);
   const polylineRef = useRef<L.Polyline | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // إعادة ضبط مقاس الخريطة فور التبديل بين الوضع العادي وملء الشاشة
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (mapRef.current) {
+        mapRef.current.invalidateSize();
+        try {
+          const bounds = L.latLngBounds([
+            [driverCoords.lat, driverCoords.lng],
+            [targetCoords.lat, targetCoords.lng],
+          ]);
+          mapRef.current.fitBounds(bounds.pad(0.28), { animate: true });
+        } catch (_e) {}
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [isFullscreen]);
 
   const isToRestaurant = mode === 'TO_RESTAURANT';
 
@@ -254,15 +274,19 @@ export const DriverRouteMap: React.FC<DriverRouteMapProps> = ({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className={`rounded-2xl overflow-hidden border shadow-sm transition-all ${
-        isToRestaurant
-          ? 'border-amber-300 bg-white'
-          : 'border-emerald-300 bg-white'
-      }`}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[100] flex flex-col w-screen h-[100dvh] bg-white rounded-none border-0 shadow-none animate-fadeIn'
+          : `rounded-2xl overflow-hidden border shadow-sm transition-all ${
+              isToRestaurant
+                ? 'border-amber-300 bg-white'
+                : 'border-emerald-300 bg-white'
+            }`
+      }
     >
       {/* Top Banner showing current stage */}
       <div
-        className={`px-3 py-2 flex items-center justify-between gap-2 text-white ${
+        className={`px-3 py-2 flex items-center justify-between gap-2 text-white shrink-0 ${
           isToRestaurant
             ? 'bg-gradient-to-r from-amber-600 to-orange-600'
             : 'bg-gradient-to-r from-emerald-600 to-teal-600'
@@ -294,10 +318,12 @@ export const DriverRouteMap: React.FC<DriverRouteMapProps> = ({
       </div>
 
       {/* Interactive Map Canvas */}
-      <div className="relative">
+      <div className={`relative ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
         <div
           ref={mapContainerRef}
-          className={`w-full ${compact ? 'h-44' : 'h-56 sm:h-64'} z-0 relative focus:outline-none`}
+          className={`w-full ${
+            isFullscreen ? 'h-full' : compact ? 'h-48' : 'h-64 sm:h-72'
+          } z-0 relative focus:outline-none`}
         />
 
         {/* Floating Controls */}
@@ -351,12 +377,37 @@ export const DriverRouteMap: React.FC<DriverRouteMapProps> = ({
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsFullscreen((prev) => !prev);
+              }}
+              title={isFullscreen ? 'تصغير الخريطة' : 'تكبير الخريطة بملء الشاشة'}
+              className={`px-2 h-7 rounded-lg border shadow-md flex items-center gap-1 text-[10px] font-black transition-all active:scale-95 cursor-pointer ${
+                isFullscreen
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-500'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-500'
+              }`}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>تصغير</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>تكبير</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       </div>
 
       {/* Bottom Stats Bar: Remaining Distance & ETA + Google Maps Trigger */}
-      <div className="p-2.5 bg-slate-50 border-t border-slate-100 space-y-2">
+      <div className="p-2.5 bg-slate-50 border-t border-slate-100 space-y-2 shrink-0">
         <div className="grid grid-cols-2 gap-2">
           <div className="p-2 bg-white border border-slate-200/80 rounded-xl flex items-center gap-2 shadow-2xs">
             <div
