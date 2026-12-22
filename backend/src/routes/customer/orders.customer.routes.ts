@@ -6,8 +6,10 @@ import {
   notifyBranchNewOrder,
   notifyOrderStatusChanged,
   notifyMenuItemAvailabilityChanged,
+  notifyBranchReviewSubmitted,
   isBranchOnline,
 } from "../../sockets/socketManager.js";
+import { computeSubscriptionStatus } from "../../services/subscription.helpers.js";
 import { restoreOrderStock } from "../../services/orderModify.helpers.js";
 import { getLoyaltySettings } from "../../services/settings.service.js";
 import { resolvePaymentProofMode } from "../../services/paymentMode.helpers.js";
@@ -81,6 +83,12 @@ router.post("/orders", async (req: AuthRequest, res: Response) => {
 
     if (!branch || !branch.isActive) {
       res.status(400).json({ error: "المطعم غير متاح لاستقبال الطلبات حالياً" });
+      return;
+    }
+
+    const subStatus = computeSubscriptionStatus(branch as any);
+    if (subStatus.isExpired) {
+      res.status(400).json({ error: "غير متاح استقبال طلبات من هذا المتجر في الوقت الحالي" });
       return;
     }
 
@@ -1286,6 +1294,28 @@ router.post("/orders/:id/rate", async (req: AuthRequest, res: Response) => {
       },
       include: { items: true, branch: { select: SAFE_ORDER_BRANCH_SELECT } },
     });
+
+    // بث تحديث التقييم فورياً للعملاء وبوابة الفرع
+    try {
+      const stats = await prisma.order.aggregate({
+        where: { branchId: order.branchId, rating: { not: null } },
+        _avg: { rating: true },
+        _count: { rating: true },
+      });
+      const avgRating = stats._avg.rating ? Number(stats._avg.rating.toFixed(1)) : 0;
+      const ratingsCount = stats._count.rating || 0;
+      notifyBranchReviewSubmitted(order.branchId, {
+        avgRating,
+        ratingsCount,
+        review: {
+          id: updated.id,
+          customerName: updated.customerName || "عميل",
+          rating: updated.rating,
+          review: updated.review || "",
+          createdAt: updated.createdAt,
+        },
+      });
+    } catch (_e) {}
 
     res.json({ success: true, order: updated });
   } catch (error) {

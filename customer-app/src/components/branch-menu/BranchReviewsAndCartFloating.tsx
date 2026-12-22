@@ -111,19 +111,21 @@ export const BranchReviewsAndCartFloating: React.FC<any> = ({
                   <span className="text-xs font-bold text-amber-900 block">متوسط التقييم العام</span>
                   <div className="flex items-baseline gap-2 mt-0.5">
                     <span className="text-3xl font-black text-slate-900 font-mono">
-                      {avgRating > 0 ? avgRating : '5.0'}
+                      {ratingsCount > 0 && avgRating > 0 ? avgRating : '—'}
                     </span>
-                    <span className="text-xs font-bold text-amber-700">من 5 نجوم</span>
+                    <span className="text-xs font-bold text-amber-700">
+                      {ratingsCount > 0 ? 'من 5 نجوم' : 'لا توجد تقييمات بعد'}
+                    </span>
                   </div>
                   <span className="text-[11px] text-slate-500 block mt-1">
-                    بناءً على {ratingsCount} طلب وتقييم فعلي من العملاء
+                    {ratingsCount > 0 ? `بناءً على ${ratingsCount} طلب وتقييم فعلي من العملاء` : 'كن أول من يقيّم هذا المطعم'}
                   </span>
                 </div>
                 <div className="flex items-center gap-0.5 text-amber-400">
                   {[1, 2, 3, 4, 5].map((st) => (
                     <Star
                       key={st}
-                      className={`w-5 h-5 ${st <= Math.round(avgRating || 5) ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`}
+                      className={`w-5 h-5 ${ratingsCount > 0 && st <= Math.round(avgRating) ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`}
                     />
                   ))}
                 </div>
@@ -173,13 +175,6 @@ export const BranchReviewsAndCartFloating: React.FC<any> = ({
                         <p className="text-xs text-slate-700 font-medium leading-relaxed bg-white p-2.5 rounded-xl border border-slate-100">
                           "{rev.review}"
                         </p>
-                      )}
-
-                      {rev.itemsSummary && (
-                        <div className="text-[10px] text-indigo-700 font-bold flex items-center gap-1 truncate">
-                          <span>🍱 طلب:</span>
-                          <span className="truncate">{rev.itemsSummary}</span>
-                        </div>
                       )}
                     </div>
                   ))}

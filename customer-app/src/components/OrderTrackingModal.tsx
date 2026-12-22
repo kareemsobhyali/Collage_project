@@ -935,14 +935,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               {quickMessages.length > 0 && (
                 <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 bg-slate-50 rounded-xl border border-slate-100">
                   {quickMessages.map((msg) => {
-                    const isMe = msg.senderRole === 'STUDENT';
+                    const isMe = msg.senderRole === 'CUSTOMER' || msg.senderRole === 'STUDENT';
                     return (
                       <div
                         key={msg.id}
                         className={`flex flex-col max-w-[85%] rounded-xl px-2.5 py-1.5 text-xs ${
                           isMe
-                            ? 'mr-auto bg-indigo-600 text-white rounded-tl-xs'
-                            : 'ml-auto bg-emerald-100 text-emerald-950 border border-emerald-200 rounded-tr-xs'
+                            ? 'ml-auto bg-indigo-600 text-white rounded-tr-xs self-start'
+                            : 'mr-auto bg-emerald-100 text-emerald-950 border border-emerald-200 rounded-tl-xs self-end'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 text-[9px] opacity-80 font-bold mb-0.5">

@@ -1010,7 +1010,7 @@ router.get("/reviews", async (req: AuthRequest, res: Response) => {
 
     const totalReviews = formattedReviews.length;
     const sumRating = formattedReviews.reduce((sum, r) => sum + (r.rating || 0), 0);
-    const averageRating = totalReviews > 0 ? Math.round((sumRating / totalReviews) * 10) / 10 : 5.0;
+    const averageRating = totalReviews > 0 ? Math.round((sumRating / totalReviews) * 10) / 10 : 0;
 
     const ratingDistribution: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
     for (const r of formattedReviews) {

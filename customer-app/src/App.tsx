@@ -978,7 +978,7 @@ export function App() {
   };
 
   // عند اختيار فرع، جلب المنيو الخاص به مع إمكانية فتح صنف/عرض محدد تلقائياً
-  const handleSelectBranch = async (branch: any, autoOpenItemId?: string | null) => {
+  const handleSelectBranch = async (branch: any, autoOpenItemId?: string | null, autoOpenDeal?: any) => {
     try {
       setLoading(true);
       const data = await api.getBranchMenu(branch.id);
@@ -1031,14 +1031,34 @@ export function App() {
         setCart([]);
       }
       // إذا كان الرابط أو البانر يوجه لصنف/عرض محدد داخل المنيو
+      let openedItem = false;
       if (autoOpenItemId && Array.isArray(data.categories)) {
         for (const cat of data.categories) {
           const found = (cat.items || []).find((it: any) => it.id === autoOpenItemId);
           if (found) {
             setCustomizingItem(found);
+            openedItem = true;
             break;
           }
         }
+      }
+      // إذا كان عرضاً مستقلاً (كومبو / فلاش ديل) بدون صنف مرتبط افتح نافذة العرض مباشرة
+      if (!openedItem && autoOpenDeal) {
+        const dealPrice = Number(autoOpenDeal.discountPrice || autoOpenDeal.price || autoOpenDeal.originalPrice || 0);
+        setCustomizingItem({
+          id: autoOpenDeal.dbId || autoOpenDeal.menuItemId || autoOpenDeal.id,
+          name: autoOpenDeal.title || 'عرض خاص',
+          description: autoOpenDeal.subtitle || '',
+          basePrice: dealPrice,
+          originalBasePrice: autoOpenDeal.originalPrice ? Number(autoOpenDeal.originalPrice) : undefined,
+          imageUrl: autoOpenDeal.imageUrl || null,
+          isAvailable: true,
+          isFlashDeal: true,
+          flashDeal: autoOpenDeal,
+          branchId: data.branch.id,
+          sizes: [],
+          modifierGroups: [],
+        });
       }
     } catch (err: any) {
       alert(err.message || 'فشل فتح منيو المطعم');
@@ -1367,6 +1387,22 @@ export function App() {
     // 2. تحديث قائمة الفروع فورياً عند إضافة أو حذف فرع من لوحة الإدارة
     socket.on('branches_list_changed', () => {
       loadBranches();
+    });
+
+    // 2.1 تحديث التقييمات لحظياً عند إرسال عميل لتقييم جديد
+    socket.on('branch_rating_updated', (payload: { branchId: string; avgRating: number; ratingsCount: number }) => {
+      if (!payload?.branchId) return;
+      setBranches((prev) =>
+        prev.map((b) =>
+          b.id === payload.branchId
+            ? { ...b, avgRating: payload.avgRating, ratingsCount: payload.ratingsCount }
+            : b
+        )
+      );
+      setSelectedBranch((prev: any) => {
+        if (!prev || prev.id !== payload.branchId) return prev;
+        return { ...prev, avgRating: payload.avgRating, ratingsCount: payload.ratingsCount };
+      });
     });
 
     // 3. تحديث منيو الفرع لحظياً عند إضافة/تعديل/حذف صنف أو قسم أو إضافة

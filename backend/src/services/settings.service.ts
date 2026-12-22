@@ -1201,21 +1201,20 @@ export async function checkBranchSubscriptions(): Promise<void> {
     for (const branch of branches) {
       const subStatus = computeSubscriptionStatus(branch, now);
 
-      // 1. تعليق تلقائي للمتجر عند انتهاء الاشتراك
+      // 1. تعليق تلقائي للمتجر عند انتهاء الاشتراك مع بقاء صفحة المتجر متاحة للعرض وإشعار بعدم استقبال الطلبات
       if (shouldAutoSuspendBranch(branch, now)) {
         const updatedBranch = await prisma.branch.update({
           where: { id: branch.id },
           data: {
-            isActive: false,
             operationalStatus: "CLOSED",
-            closingReason: "انتهى اشتراك المتجر — يرجى التجديد مع إدارة المنصة",
+            closingReason: "غير متاح استقبال طلبات في الوقت الحالي",
           },
         });
 
         notifyBranchStatusChanged(branch.id, {
-          isActive: false,
           operationalStatus: "CLOSED",
           closingReason: updatedBranch.closingReason,
+          subscriptionExpired: true,
         });
         notifyBranchesListChanged();
 

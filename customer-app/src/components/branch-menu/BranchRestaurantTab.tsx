@@ -28,6 +28,7 @@ import {
   User,
   LogOut,
   ShieldCheck,
+  AlertCircle,
   Tag,
   Ticket,
   ImageIcon,
@@ -184,11 +185,11 @@ export const BranchRestaurantTab: React.FC<any> = ({
                 title="انقر لعرض آراء وتقييمات العملاء"
               >
                 <div className="text-amber-500 text-sm font-black flex items-center justify-center gap-1">
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                  <span>{avgRating > 0 ? avgRating : '5.0'}</span>
+                  <Star className={`w-3.5 h-3.5 shrink-0 ${ratingsCount > 0 ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`} />
+                  <span>{ratingsCount > 0 && avgRating > 0 ? avgRating : 'جديد'}</span>
                 </div>
                 <span className="text-[10px] text-amber-800 font-bold block mt-0.5 whitespace-nowrap">
-                  {ratingsCount > 0 ? `${ratingsCount} تقييم موثق` : 'تقييمات العملاء'}
+                  {ratingsCount > 0 ? `${ratingsCount} تقييم موثق` : 'لا توجد تقييمات'}
                 </span>
               </button>
 
@@ -230,6 +231,16 @@ export const BranchRestaurantTab: React.FC<any> = ({
                 </span>
               </div>
             </div>
+
+            {/* إشعار انتهاء اشتراك المتجر / عدم استقبال الطلبات */}
+            {branch?.subscriptionExpired && (
+              <div className="flex items-center gap-2.5 px-3.5 py-2.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 shadow-2xs">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <div className="text-xs font-black">
+                  غير متاح استقبال طلبات في الوقت الحالي
+                </div>
+              </div>
+            )}
 
             {/* بانر الكاش باك للمطعم إذا كان مفعلاً */}
             {branch.cashbackEnabled && (branch.cashbackPercentage ?? 0) > 0 && (

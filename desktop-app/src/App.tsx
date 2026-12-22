@@ -457,12 +457,23 @@ export function App() {
         : window.location.origin;
     const socket: Socket = io(socketUrl, {
       auth: { token },
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 10000,
     });
     socketRef.current = socket;
+
+    const handleNetworkOnline = () => {
+      if (!socket.connected) {
+        try { socket.connect(); } catch (_e) {}
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleNetworkOnline);
+    }
 
     // استقبال تحديث موقع الطيار الحي على الخريطة وبثه لشاشة استقبال الطلبات
     socket.on('driver_location_updated', (payload: any) => {
@@ -485,6 +496,9 @@ export function App() {
     };
 
     const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && !socket.connected) {
+        try { socket.connect(); } catch (_e) {}
+      }
       sendAppState();
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         // عند مغادرة الكاشير للتطبيق أو تصغيره أو قفل الشاشة، نقفل شاشة الإعدادات تلقائياً
@@ -761,6 +775,7 @@ export function App() {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
       if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleNetworkOnline);
         window.removeEventListener('beforeunload', handleBeforeUnload);
         window.removeEventListener('pagehide', handleBeforeUnload);
       }
@@ -768,6 +783,23 @@ export function App() {
       socket.disconnect();
     };
   }, [token, branch?.id]);
+
+  // إنذار صوتي وتنبيه كل 3 دقائق في حال استمرار انقطاع الاتصال (ظهور "جاري الاتصال...")
+  useEffect(() => {
+    if (!token || !branch?.id || socketConnected) return;
+
+    const triggerDisconnectAlarm = () => {
+      try {
+        soundNotifier.playSyntheticChime();
+      } catch (_e) {}
+      try {
+        toast.error('⚠️ تنبيه: البرنامج فاقد الاتصال بالخادم (جاري الاتصال...) — يرجى التحقق من الإنترنت أو إعادة فتح البرنامج');
+      } catch (_e) {}
+    };
+
+    const alarmTimer = setInterval(triggerDisconnectAlarm, 3 * 60 * 1000);
+    return () => clearInterval(alarmTimer);
+  }, [token, branch?.id, socketConnected]);
 
   const handleSaveOperationalStatus = async (status: 'OPEN' | 'BUSY' | 'CLOSED', durationMinutes?: number, reason?: string) => {
     const res = await api.updateOperationalStatus(status, durationMinutes, reason);

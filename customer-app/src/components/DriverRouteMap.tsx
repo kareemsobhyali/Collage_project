@@ -195,10 +195,36 @@ export const DriverRouteMap: React.FC<DriverRouteMapProps> = ({
       targetMarkerRef.current.setLatLng([targetCoords.lat, targetCoords.lng]);
     }
     if (polylineRef.current) {
-      polylineRef.current.setLatLngs([
+      const straightPoints: L.LatLngExpression[] = [
         [driverCoords.lat, driverCoords.lng],
         [targetCoords.lat, targetCoords.lng],
-      ]);
+      ];
+      polylineRef.current.setLatLngs(straightPoints);
+
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${driverCoords.lng},${driverCoords.lat};${targetCoords.lng},${targetCoords.lat}?overview=full&geometries=geojson`;
+      let cancelled = false;
+      fetch(osrmUrl)
+        .then((r) => r.json())
+        .then((data) => {
+          if (cancelled || !polylineRef.current) return;
+          const coords = data?.routes?.[0]?.geometry?.coordinates;
+          if (Array.isArray(coords) && coords.length > 1) {
+            const latLngs: L.LatLngExpression[] = coords.map((c: [number, number]) => [c[1], c[0]]);
+            polylineRef.current.setLatLngs(latLngs);
+            polylineRef.current.setStyle({ dashArray: undefined, weight: 5 });
+          } else {
+            polylineRef.current.setStyle({ dashArray: '6, 8', weight: 4 });
+          }
+        })
+        .catch(() => {
+          if (!cancelled && polylineRef.current) {
+            polylineRef.current.setLatLngs(straightPoints);
+            polylineRef.current.setStyle({ dashArray: '6, 8', weight: 4 });
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [driverCoords.lat, driverCoords.lng, targetCoords.lat, targetCoords.lng]);
 

@@ -213,24 +213,47 @@ export const OrderDriverLiveMap: React.FC<OrderDriverLiveMapProps> = ({
       customerMarkerRef.current.setLatLng([customerCoords.lat, customerCoords.lng]);
     }
 
-    // رسم مسار الخط الحي (Polyline)
-    const routePoints: L.LatLngExpression[] = isPickedUp
-      ? [[driverPos.lat, driverPos.lng], [customerCoords.lat, customerCoords.lng]]
-      : [[driverPos.lat, driverPos.lng], [restaurantCoords.lat, restaurantCoords.lng]];
+    // رسم مسار الخط الحي (Polyline) مع جلب مسار الشوارع الحقيقي من OSRM
+    const targetPt = isPickedUp ? customerCoords : restaurantCoords;
+    const straightPoints: L.LatLngExpression[] = [
+      [driverPos.lat, driverPos.lng],
+      [targetPt.lat, targetPt.lng],
+    ];
 
     if (!polylineRef.current) {
-      polylineRef.current = L.polyline(routePoints, {
+      polylineRef.current = L.polyline(straightPoints, {
         color: isPickedUp ? '#10b981' : '#4f46e5',
-        weight: 4,
-        dashArray: '8, 8',
-        opacity: 0.85
+        weight: 5,
+        opacity: 0.88,
       }).addTo(map);
     } else {
-      polylineRef.current.setLatLngs(routePoints);
       polylineRef.current.setStyle({
-        color: isPickedUp ? '#10b981' : '#4f46e5'
+        color: isPickedUp ? '#10b981' : '#4f46e5',
       });
     }
+
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${driverPos.lng},${driverPos.lat};${targetPt.lng},${targetPt.lat}?overview=full&geometries=geojson`;
+    let cancelled = false;
+    fetch(osrmUrl)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled || !polylineRef.current) return;
+        const coords = data?.routes?.[0]?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length > 1) {
+          const latLngs: L.LatLngExpression[] = coords.map((c: [number, number]) => [c[1], c[0]]);
+          polylineRef.current.setLatLngs(latLngs);
+          polylineRef.current.setStyle({ dashArray: undefined });
+        } else {
+          polylineRef.current.setLatLngs(straightPoints);
+          polylineRef.current.setStyle({ dashArray: '8, 8' });
+        }
+      })
+      .catch(() => {
+        if (!cancelled && polylineRef.current) {
+          polylineRef.current.setLatLngs(straightPoints);
+          polylineRef.current.setStyle({ dashArray: '8, 8' });
+        }
+      });
 
     // ضبط حدود الخريطة لتشمل الطيار والوجهة المستهدفة
     try {
@@ -240,6 +263,10 @@ export const OrderDriverLiveMap: React.FC<OrderDriverLiveMapProps> = ({
       ]);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17, animate: true });
     } catch (_) {}
+
+    return () => {
+      cancelled = true;
+    };
 
   }, [driverPos, restaurantCoords, customerCoords, isPickedUp, driver?.name, branch?.name, order?.customerName]);
 

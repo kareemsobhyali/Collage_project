@@ -731,6 +731,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           setShowDriverPicker={setShowDriverPicker}
           setTrackingOrderMap={setTrackingOrderMap}
           setPrintingOrder={setPrintingOrder}
+          branchName={branchName}
           updatingId={updatingId}
           setAcceptingOrder={setAcceptingOrder}
           setPrepMinutes={setPrepMinutes}

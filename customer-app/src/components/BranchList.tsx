@@ -43,7 +43,7 @@ import { BranchRestaurantsTab } from './branch-list/BranchRestaurantsTab';
 import { BranchDealsAndActiveOrdersTabs } from './branch-list/BranchDealsAndActiveOrdersTabs';
 interface BranchListProps {
   branches: any[];
-  onSelectBranch: (branch: any, autoOpenItemId?: string | null) => void;
+  onSelectBranch: (branch: any, autoOpenItemId?: string | null, autoOpenDeal?: any) => void;
   onQuickReorder?: (order: any) => void;
   onTrackOrder?: (order: any) => void;
   user?: any | null;
@@ -1221,7 +1221,7 @@ export const BranchList: React.FC<BranchListProps> = ({ branches, onSelectBranch
                 const bId = deal.targetBranch?.id || deal.branchId;
                 const found = bId ? branches.find((b) => b.id === bId) : branches[0];
                 if (found) {
-                  onSelectBranch(found, deal.menuItemId || deal.itemId);
+                  onSelectBranch(found, deal.menuItemId || deal.itemId || null, deal);
                 }
               }}
               className={`w-full py-2 px-3 font-black rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all ${

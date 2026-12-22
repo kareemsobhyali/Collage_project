@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   X, 
   Sparkles, 
@@ -41,6 +41,18 @@ export const SmartRecommenderModal: React.FC<SmartRecommenderModalProps> = ({
   const [recommendedItem, setRecommendedItem] = useState<any | null>(null);
   const [reasonText, setReasonText] = useState<string>('');
   const [seenItemIds, setSeenItemIds] = useState<string[]>([]);
+
+  // منع التمرير في الخلفية أثناء فتح نافذة "مش عارف تختار إيه" وإعادته عند الإغلاق
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    const prevTouchAction = document.body.style.touchAction;
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.touchAction = prevTouchAction;
+    };
+  }, []);
 
   // تجميع كافة الأصناف المتاحة في المطعم
   const allAvailableItems = useMemo(() => {

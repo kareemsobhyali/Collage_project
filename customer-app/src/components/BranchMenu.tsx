@@ -594,10 +594,10 @@ export const BranchMenu: React.FC<BranchMenuProps> = ({
   };
 
   const branchReviews: any[] = Array.isArray(branch?.reviews) ? branch.reviews : [];
-  const avgRating = branch?.avgRating || (branchReviews.length > 0
-    ? Number((branchReviews.reduce((acc, r) => acc + (r.rating || 5), 0) / branchReviews.length).toFixed(1))
-    : 5.0);
   const ratingsCount = branch?.ratingsCount || branchReviews.length;
+  const avgRating = ratingsCount > 0
+    ? (branch?.avgRating || Number((branchReviews.reduce((acc, r) => acc + (r.rating || 0), 0) / branchReviews.length).toFixed(1)))
+    : 0;
   const crowdLevel = branch?.crowdLevel || 'LOW';
   const estimatedPrepMins = branch?.estimatedPrepMins || '15-25 د';
 

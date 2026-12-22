@@ -494,9 +494,9 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ onClose }) => {
       setLoadingOrders(true);
       const [driverData, ordersData] = await Promise.all([
         api.getDriverMe().catch((e: any) => {
-          if (e?.message && (e.message.includes('401') || e.message.includes('غير مصرح') || e.message.includes('منتهية') || e.message.includes('غير صالح'))) {
+          if (e?.message && (e.message.includes('401') || e.message.includes('غير مصرح') || e.message.includes('منتهية') || e.message.includes('غير صالح') || e.message.includes('غير موجود') || e.message.includes('موقوف'))) {
             handleLogout();
-            setLoginError('انتهت صلاحية جلسة كابتن التوصيل، يرجى إعادة تسجيل الدخول');
+            setLoginError(e.message || 'تم حذف أو إيقاف حساب كابتن التوصيل، يرجى تسجيل الدخول مجدداً');
           }
           return null;
         }),
@@ -677,6 +677,11 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({ onClose }) => {
         setRestaurantCoords({ lat: loc.lat, lng: loc.lng });
         setStoredRestaurantCoords({ lat: loc.lat, lng: loc.lng });
       }
+    });
+
+    socket.on('driver_force_logout', (payload: { reason?: string }) => {
+      handleLogout();
+      setLoginError(payload?.reason || 'تم حذف أو إيقاف حساب كابتن التوصيل، يرجى تسجيل الدخول مجدداً');
     });
 
     return () => {

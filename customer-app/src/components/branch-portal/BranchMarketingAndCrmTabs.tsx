@@ -856,7 +856,6 @@ export const BranchMarketingAndCrmTabs: React.FC<BranchMarketingAndCrmTabsProps>
                   )}
                   <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100">
                     <span>{new Date(rev.createdAt).toLocaleDateString('ar-EG')}</span>
-                    <span className="font-mono">فاتورة: {rev.total} ج.م</span>
                   </div>
                 </div>
               ))}

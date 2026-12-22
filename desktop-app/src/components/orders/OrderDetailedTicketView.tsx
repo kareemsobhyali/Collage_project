@@ -110,6 +110,7 @@ export const OrderDetailedTicketView: React.FC<any> = ({
   setShowDriverPicker,
   setTrackingOrderMap,
   setPrintingOrder,
+  branchName,
   updatingId,
   setAcceptingOrder,
   setPrepMinutes,
@@ -944,7 +945,14 @@ export const OrderDetailedTicketView: React.FC<any> = ({
               <div className="sticky bottom-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 rounded-b-3xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-[0_-8px_24px_rgba(15,23,42,0.08)]">
                 <button
                   type="button"
-                  onClick={() => setPrintingOrder(dOrder)}
+                  onClick={async () => {
+                    try {
+                      await printOrderReceipt(dOrder, branchName || dOrder.branch?.name || '');
+                    } catch (err) {
+                      console.error('Direct print error:', err);
+                      setPrintingOrder(dOrder);
+                    }
+                  }}
                   className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-4 h-4 text-indigo-600 shrink-0" />

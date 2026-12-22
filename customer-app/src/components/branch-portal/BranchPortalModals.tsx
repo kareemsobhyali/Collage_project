@@ -13,7 +13,7 @@ import {
   Upload,
   Image as ImageIcon,
 } from 'lucide-react';
-import { getFullImageUrl } from '../../services/api';
+import { api, getFullImageUrl } from '../../services/api';
 
 interface BranchPortalModalsProps {
   // 0. Custom Addon Proposal Modal
@@ -108,6 +108,8 @@ interface BranchPortalModalsProps {
   setDealIsUnlimited: (val: boolean) => void;
   dealMaxQuantity: string;
   setDealMaxQuantity: (val: string) => void;
+  dealImageUrl?: string;
+  setDealImageUrl?: (val: string) => void;
   savingDeal: boolean;
   onSaveDeal: () => void;
   // 6. Customer CRM & Block Modal
@@ -234,6 +236,8 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
   setDealIsUnlimited,
   dealMaxQuantity,
   setDealMaxQuantity,
+  dealImageUrl,
+  setDealImageUrl,
   savingDeal,
   onSaveDeal,
   selectedCustomerForCrm,
@@ -1057,6 +1061,65 @@ export const BranchPortalModals: React.FC<BranchPortalModalsProps> = ({
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                 />
               </div>
+
+              {setDealImageUrl && (
+                <div className="space-y-1.5">
+                  <label className="block text-slate-700 font-bold">
+                    صورة العرض (اختياري)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={dealImageUrl || ''}
+                      onChange={(e) => setDealImageUrl(e.target.value)}
+                      placeholder="https://... أو ارفع صورة من جهازك"
+                      className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                      dir="ltr"
+                    />
+                    <label className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-black cursor-pointer shrink-0 transition-colors">
+                      <span>رفع صورة</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          try {
+                            const uploaded = await api.uploadImage(file);
+                            if (uploaded?.url) {
+                              setDealImageUrl(uploaded.url);
+                            } else if (typeof uploaded === 'string') {
+                              setDealImageUrl(uploaded);
+                            }
+                          } catch (err: any) {
+                            alert(err?.message || 'فشل رفع صورة العرض');
+                          } finally {
+                            e.target.value = '';
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {dealImageUrl && (
+                    <div className="relative inline-block mt-1">
+                      <img
+                        src={getFullImageUrl(dealImageUrl)}
+                        alt="معاينة صورة العرض"
+                        className="w-24 h-16 object-cover rounded-xl border border-slate-200 shadow-2xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDealImageUrl('')}
+                        className="absolute -top-1.5 -left-1.5 w-5 h-5 bg-rose-600 text-white rounded-full flex items-center justify-center text-[10px] font-black cursor-pointer shadow"
+                        title="إزالة الصورة"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

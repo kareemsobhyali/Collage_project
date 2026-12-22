@@ -222,7 +222,8 @@ export const generateReceiptHtml = (
   const config = { ...getReceiptConfig(), ...(customConfig || {}) };
   const branchInfo = getActiveBranchInfo();
   const effectivePaperWidth = paperWidth || config.paperWidth || '80mm';
-  const effectiveBranchAddress = order.branchAddress || order.branch?.address || branchInfo?.address || '';
+  const rawBranchAddress = order.branchAddress || order.branch?.address || branchInfo?.address || '';
+  const effectiveBranchAddress = getDisplayAddress(rawBranchAddress, '');
   const effectiveBranchPhone = order.branchPhone || order.branch?.phone || branchInfo?.phone || '';
   const effectiveHeaderMessage =
     config.customHeaderMessage?.trim() ||

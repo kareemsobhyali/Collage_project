@@ -52,6 +52,13 @@ import {
 import { api, getFullImageUrl, getPublicWebUrl } from '../../services/api';
 import { toast } from '../../utils/toast';
 import { cleanAddressText, getDisplayAddress, cleanZoneName } from '../../utils/address';
+import {
+  ARABIC_DAYS_ORDERED,
+  parseWeeklySchedule,
+  isOvernightShift,
+  type WeeklySchedule,
+  type ShiftWindow,
+} from '../../utils/weeklySchedule';
 import { ConfirmModal } from '../ConfirmModal';
 import { 
   getAutoPrintEnabled, 
@@ -168,62 +175,224 @@ export const BranchHoursSecurityAndBlockedTabs: React.FC<any> = ({
         )}
 
         <form onSubmit={handleSaveWorkingHours} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            {/* Opening Time */}
-            <div className="space-y-1.5">
-              <label className="block font-bold text-slate-700">موعد بدء العمل اليومي (الفتح):</label>
-              <input
-                type="time"
-                value={openingTime}
-                onChange={e => setOpeningTime(e.target.value)}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold focus:ring-2 focus:ring-indigo-600"
-                required
-              />
-            </div>
+          {(() => {
+            const schedule: WeeklySchedule = parseWeeklySchedule(workingDays, openingTime, closingTime);
+            const commitSchedule = (next: WeeklySchedule) => {
+              setWorkingDays(JSON.stringify(next));
+              const firstOpenDay = ARABIC_DAYS_ORDERED.find((d) => !next.days[d.key]?.closed && next.days[d.key]?.shifts?.length > 0);
+              if (firstOpenDay) {
+                const firstShift = next.days[firstOpenDay.key].shifts[0];
+                if (firstShift?.open) setOpeningTime(firstShift.open);
+                if (firstShift?.close) setClosingTime(firstShift.close);
+              }
+            };
 
-            {/* Closing Time */}
-            <div className="space-y-1.5">
-              <label className="block font-bold text-slate-700">موعد انتهاء العمل اليومي (الإغلاق):</label>
-              <input
-                type="time"
-                value={closingTime}
-                onChange={e => setClosingTime(e.target.value)}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold focus:ring-2 focus:ring-indigo-600"
-                required
-              />
-            </div>
+            const toggleDayClosed = (dayKey: string) => {
+              const curr = schedule.days[dayKey];
+              commitSchedule({
+                ...schedule,
+                days: {
+                  ...schedule.days,
+                  [dayKey]: {
+                    closed: !curr.closed,
+                    shifts: curr.shifts?.length ? curr.shifts : [{ open: '09:00', close: '23:00' }],
+                  },
+                },
+              });
+            };
 
-            {/* Working Days */}
-            <div className="space-y-1.5">
-              <label className="block font-bold text-slate-700">أيام العمل الأسبوعية:</label>
-              <input
-                type="text"
-                value={workingDays}
-                onChange={e => setWorkingDays(e.target.value)}
-                placeholder="مثال: السبت - الخميس"
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-indigo-600"
-                required
-              />
-            </div>
+            const updateShift = (dayKey: string, idx: number, field: keyof ShiftWindow, val: string) => {
+              const curr = schedule.days[dayKey];
+              const nextShifts = curr.shifts.map((s, i) => (i === idx ? { ...s, [field]: val } : s));
+              commitSchedule({
+                ...schedule,
+                days: { ...schedule.days, [dayKey]: { ...curr, shifts: nextShifts } },
+              });
+            };
 
-            {/* Scheduled Lead Time in minutes */}
-            <div className="space-y-1.5">
-              <label className="block font-bold text-slate-700">مهلة التجهيز قبل موعد الحجز (بالدقائق):</label>
-              <input
-                type="number"
-                min="5"
-                max="120"
-                value={scheduledLeadMins}
-                onChange={e => setScheduledLeadMins(e.target.value)}
-                placeholder="20"
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold focus:ring-2 focus:ring-indigo-600"
-                required
-              />
-              <span className="text-[10px] text-slate-400 block">
-                تظهر الطلبات المحجوزة للمطبخ قبل موعد الاستلام بهذه المهلة.
-              </span>
-            </div>
-          </div>
+            const addShift = (dayKey: string) => {
+              const curr = schedule.days[dayKey];
+              const last = curr.shifts[curr.shifts.length - 1];
+              let nextOpen = '18:00';
+              if (last?.close) {
+                const [ch, cm] = last.close.split(':').map(Number);
+                if (!isNaN(ch)) {
+                  const total = (ch * 60 + (cm || 0) + 30) % 1440;
+                  nextOpen = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+                }
+              }
+              commitSchedule({
+                ...schedule,
+                days: {
+                  ...schedule.days,
+                  [dayKey]: {
+                    ...curr,
+                    closed: false,
+                    shifts: [...curr.shifts, { open: nextOpen, close: '23:00' }],
+                  },
+                },
+              });
+            };
+
+            const removeShift = (dayKey: string, idx: number) => {
+              const curr = schedule.days[dayKey];
+              if (curr.shifts.length <= 1) return;
+              commitSchedule({
+                ...schedule,
+                days: {
+                  ...schedule.days,
+                  [dayKey]: { ...curr, shifts: curr.shifts.filter((_, i) => i !== idx) },
+                },
+              });
+            };
+
+            const applyDayToAll = (sourceKey: string) => {
+              const src = schedule.days[sourceKey];
+              const nextDays: WeeklySchedule['days'] = {};
+              for (const d of ARABIC_DAYS_ORDERED) {
+                nextDays[d.key] = {
+                  closed: src.closed,
+                  shifts: src.shifts.map((s) => ({ ...s })),
+                };
+              }
+              commitSchedule({ v: 2, days: nextDays });
+              toast.success('تم نسخ مواعيد هذا اليوم على جميع أيام الأسبوع');
+            };
+
+            return (
+              <div className="space-y-3">
+                <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-2xl text-[11px] text-indigo-900 flex items-center gap-2">
+                  <Info className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>
+                    يمكنك تحديد مواعيد مستقلة لكل يوم أو إغلاقه، وإضافة أكثر من فترة عمل في نفس اليوم (بريك بين الفترات). إذا كان وقت الإغلاق أقل من وقت الفتح (مثال: 19:00 → 02:00) فهذا يعني استمرار العمل لما بعد 12 منتصف الليل تلقائياً.
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {ARABIC_DAYS_ORDERED.map((day) => {
+                    const dayCfg = schedule.days[day.key];
+                    return (
+                      <div
+                        key={day.key}
+                        className={`p-3.5 rounded-2xl border transition-all ${
+                          dayCfg.closed
+                            ? 'bg-slate-50/70 border-slate-200/80 opacity-80'
+                            : 'bg-white border-slate-200 shadow-2xs'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-black text-xs text-slate-900 w-16">{day.label}</span>
+                            <button
+                              type="button"
+                              onClick={() => toggleDayClosed(day.key)}
+                              className={`px-3 py-1 rounded-xl text-[11px] font-black transition-all cursor-pointer border ${
+                                dayCfg.closed
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              }`}
+                            >
+                              {dayCfg.closed ? 'مغلق طوال اليوم' : 'مفتوح للعمل'}
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {!dayCfg.closed && (
+                              <button
+                                type="button"
+                                onClick={() => addShift(day.key)}
+                                className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>إضافة فترة / بريك</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => applyDayToAll(day.key)}
+                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              title="تطبيق مواعيد هذا اليوم على كل الأيام"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>نسخ للكل</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {!dayCfg.closed && (
+                          <div className="space-y-2 pt-1.5 border-t border-slate-100">
+                            {dayCfg.shifts.map((shift, idx) => {
+                              const overnight = isOvernightShift(shift);
+                              return (
+                                <div key={idx} className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="text-[10px] font-black text-slate-500 w-16">
+                                    فترة {idx + 1}:
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[10px] text-slate-400 font-bold">من</span>
+                                    <input
+                                      type="time"
+                                      value={shift.open}
+                                      onChange={(e) => updateShift(day.key, idx, 'open', e.target.value)}
+                                      className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold focus:ring-2 focus:ring-indigo-600"
+                                      required
+                                    />
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[10px] text-slate-400 font-bold">إلى</span>
+                                    <input
+                                      type="time"
+                                      value={shift.close}
+                                      onChange={(e) => updateShift(day.key, idx, 'close', e.target.value)}
+                                      className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold focus:ring-2 focus:ring-indigo-600"
+                                      required
+                                    />
+                                  </div>
+                                  {overnight && (
+                                    <span className="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                      يمتد لبعد 12 منتصف الليل 🌙
+                                    </span>
+                                  )}
+                                  {dayCfg.shifts.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => removeShift(day.key, idx)}
+                                      className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                      title="حذف هذه الفترة"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Scheduled Lead Time in minutes */}
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl max-w-sm space-y-1.5 text-xs">
+                  <label className="block font-bold text-slate-700">مهلة التجهيز قبل موعد الحجز (بالدقائق):</label>
+                  <input
+                    type="number"
+                    min="5"
+                    max="120"
+                    value={scheduledLeadMins}
+                    onChange={(e) => setScheduledLeadMins(e.target.value)}
+                    placeholder="20"
+                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl font-mono text-xs font-bold focus:ring-2 focus:ring-indigo-600"
+                    required
+                  />
+                  <span className="text-[10px] text-slate-400 block">
+                    تظهر الطلبات المحجوزة للمطبخ قبل موعد الاستلام بهذه المهلة.
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="flex justify-end pt-3">
             <button

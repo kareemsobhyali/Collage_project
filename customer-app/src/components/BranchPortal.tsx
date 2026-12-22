@@ -93,6 +93,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [dealMaxQuantity, setDealMaxQuantity] = useState('');
   const [dealIsUnlimited, setDealIsUnlimited] = useState(true);
   const [dealExpiresAt, setDealExpiresAt] = useState('');
+  const [dealImageUrl, setDealImageUrl] = useState('');
   const [savingDeal, setSavingDeal] = useState(false);
 
   // Spin Wheel State
@@ -127,7 +128,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
   const [reviews, setReviews] = useState<any[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [reviewsSummary, setReviewsSummary] = useState<any>({
-    averageRating: 5.0,
+    averageRating: 0,
     totalReviews: 0,
     ratingDistribution: {},
   });
@@ -470,7 +471,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
       const res = await api.getBranchReviews();
       setReviews(res?.reviews || []);
       setReviewsSummary({
-        averageRating: res?.averageRating ?? 5.0,
+        averageRating: res?.totalReviews > 0 ? (res?.averageRating ?? 0) : 0,
         totalReviews: res?.totalReviews ?? 0,
         ratingDistribution: res?.ratingDistribution ?? {},
       });
@@ -560,6 +561,10 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
       );
     });
 
+    socket.on('branch_review_submitted', () => {
+      loadBranchReviews();
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -637,6 +642,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
     setDealBadgeText('عرض خاص 🔥');
     setDealMaxQuantity('');
     setDealIsUnlimited(true);
+    setDealImageUrl('');
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 7);
     setDealExpiresAt(tomorrow.toISOString().split('T')[0]);
@@ -654,6 +660,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
     setDealBadgeText(deal.badgeText || 'عرض خاص 🔥');
     setDealMaxQuantity(deal.maxQuantity ? String(deal.maxQuantity) : '');
     setDealIsUnlimited(deal.isUnlimited !== false);
+    setDealImageUrl(deal.imageUrl || '');
     setDealExpiresAt(
       deal.expiresAt ? new Date(deal.expiresAt).toISOString().split('T')[0] : ''
     );
@@ -677,6 +684,7 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         badgeText: dealBadgeText.trim() || 'عرض خاص 🔥',
         isUnlimited: dealIsUnlimited,
         maxQuantity: dealIsUnlimited ? null : parseInt(dealMaxQuantity, 10) || null,
+        imageUrl: dealImageUrl.trim() || null,
         expiresAt: dealExpiresAt ? new Date(dealExpiresAt).toISOString() : undefined,
       };
 
@@ -1730,6 +1738,8 @@ export const BranchPortal: React.FC<BranchPortalProps> = ({ onLogout }) => {
         setDealIsUnlimited={setDealIsUnlimited}
         dealMaxQuantity={dealMaxQuantity}
         setDealMaxQuantity={setDealMaxQuantity}
+        dealImageUrl={dealImageUrl}
+        setDealImageUrl={setDealImageUrl}
         savingDeal={savingDeal}
         onSaveDeal={handleSaveDeal}
         selectedCustomerForCrm={selectedCustomerForCrm}

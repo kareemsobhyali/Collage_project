@@ -127,7 +127,7 @@ router.get("/poll", async (req: Request, res: Response) => {
               id: `chat_${msg.id}`,
               tag: `chat_${order.orderNumber}`,
               channel: "CHAT",
-              title: `💬 رسالة من الطالب (${msg.senderName}) • طلب #${order.orderNumber}`,
+              title: `💬 رسالة من ${msg.senderName} • طلب #${order.orderNumber}`,
               body: msg.text,
               subText: "محادثة مباشرة",
               color: "#3B82F6",
@@ -199,7 +199,9 @@ router.get("/poll", async (req: Request, res: Response) => {
             break;
           case "COMPLETED":
             title = `🥳 بالهنا والشفا! اكتمل طلبك #${order.orderNumber}`;
-            body = `تم تسليم الطلب بنجاح وإضافة نقاط الولاء لمحفظتك الجامعية!`;
+            body = (order.pointsEarned && order.pointsEarned > 0)
+              ? `تم تسليم الطلب بنجاح وإضافة ${order.pointsEarned} نقطة ولاء لمحفظتك!`
+              : `تم تسليم الطلب بنجاح، نتمنى لك وجبة شهية!`;
             color = "#10B981";
             break;
           case "REJECTED":

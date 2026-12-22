@@ -1020,11 +1020,19 @@ router.get("/branches/:id/menu", async (req: Request, res: Response) => {
       return isPromoValidForBranch(p, actualBranchId, branchSlugNorm);
     });
 
+    const { computeSubscriptionStatus } = await import("../../services/subscription.helpers.js");
+    const subStatus = computeSubscriptionStatus(branch as any, now);
+    const subscriptionExpired = Boolean(subStatus.isExpired);
+
     let currentStatus = branch.operationalStatus;
     let currentClosedUntil = branch.closedUntil;
     let currentReason = branch.closingReason;
 
-    if (currentStatus === "BUSY" && currentClosedUntil && now >= new Date(currentClosedUntil)) {
+    if (subscriptionExpired) {
+      currentStatus = "CLOSED";
+      currentClosedUntil = null;
+      currentReason = "غير متاح استقبال طلبات في الوقت الحالي";
+    } else if (currentStatus === "BUSY" && currentClosedUntil && now >= new Date(currentClosedUntil)) {
       currentStatus = "OPEN";
       currentClosedUntil = null;
       currentReason = null;
@@ -1077,6 +1085,7 @@ router.get("/branches/:id/menu", async (req: Request, res: Response) => {
         operationalStatus: currentStatus,
         closedUntil: currentClosedUntil,
         closingReason: currentReason,
+        subscriptionExpired,
         isWithinWorkingHours,
         isOnline: isBranchOnline(actualBranchId),
         ...crowdInfo,
@@ -1090,7 +1099,6 @@ router.get("/branches/:id/menu", async (req: Request, res: Response) => {
         rating: r.rating || 5,
         review: r.review || "",
         createdAt: r.createdAt,
-        itemsSummary: (r.items || []).map((i) => `${i.quantity}× ${i.itemName}`).join(" ، "),
       })),
       flashDeals: liveFlashDeals.map((d) => {
         const stockInfo = getDealStockInfo(d);

@@ -120,14 +120,18 @@ export const CheckoutAccordionSection: React.FC<CheckoutAccordionSectionProps> =
           {children}
 
           {nextLabel && onNext && (
-            <div className="pt-2 border-t border-slate-100">
+            <div className="pt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={onNext}
-                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white text-xs sm:text-sm font-black shadow-sm shadow-indigo-600/20 flex items-center justify-between transition-all cursor-pointer"
+                className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-l from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-700 hover:via-violet-700 hover:to-purple-700 active:scale-[0.98] text-white text-sm sm:text-base font-black shadow-lg shadow-indigo-600/35 ring-2 ring-indigo-300/60 flex items-center justify-between transition-all cursor-pointer group"
               >
-                <span>{nextLabel}</span>
-                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span className="flex items-center gap-2">
+                  <span>{nextLabel}</span>
+                </span>
+                <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0 transition-transform group-hover:-translate-x-1">
+                  <ArrowLeft className="w-5 h-5" />
+                </span>
               </button>
             </div>
           )}

@@ -112,6 +112,40 @@ export async function extractOptionalCustomerUser(
   }
 }
 
+// دالة مساعدة لتحليل جدول مواعيد العمل الأسبوعي متعدد الفترات (مع دعم البريك والعمل لما بعد منتصف الليل)
+export interface ShiftWindow {
+  open: string;
+  close: string;
+}
+export interface DaySchedule {
+  closed: boolean;
+  shifts: ShiftWindow[];
+}
+export interface WeeklySchedule {
+  v: 2;
+  days: Record<string, DaySchedule>;
+}
+
+export function parseWeeklySchedule(workingDays?: string | null): WeeklySchedule | null {
+  if (!workingDays) return null;
+  const trimmed = workingDays.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && parsed.v === 2 && parsed.days && typeof parsed.days === "object") {
+      return parsed as WeeklySchedule;
+    }
+  } catch (_e) {}
+  return null;
+}
+
+function parseTimeToMins(t?: string | null): number | null {
+  if (!t || typeof t !== "string") return null;
+  const parts = t.trim().split(":").map(Number);
+  if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) return null;
+  return parts[0] * 60 + (parts[1] || 0);
+}
+
 // دالة مساعدة للتحقق من وقوع التوقيت وأيام العمل (بتوقيت مصر) داخل مواعيد العمل الرسمية للفرع
 export function isBranchWithinWorkingHours(
   openingTime?: string | null,
@@ -121,11 +155,49 @@ export function isBranchWithinWorkingHours(
 ): boolean {
   const base = targetDate || new Date();
   const cairoDate = new Date(base.toLocaleString("en-US", { timeZone: "Africa/Cairo" }));
+  const dayIndex = cairoDate.getDay(); // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+  const currentMins = cairoDate.getHours() * 60 + cairoDate.getMinutes();
 
-  // التحقق من أيام العمل إذا كانت محددة explicitly
+  // 1) النظام الجديد v2: جدول مستقل لكل يوم مع عدة فترات عمل/بريك ودعم العمل بعد منتصف الليل
+  const schedule = parseWeeklySchedule(workingDays);
+  if (schedule) {
+    // أ) فحص فترات اليوم الحالي
+    const today = schedule.days[String(dayIndex)];
+    if (today && !today.closed && Array.isArray(today.shifts)) {
+      for (const s of today.shifts) {
+        const openMins = parseTimeToMins(s.open);
+        const closeMins = parseTimeToMins(s.close);
+        if (openMins === null || closeMins === null) continue;
+        if (openMins === closeMins) return true; // 24 ساعة
+        if (closeMins > openMins) {
+          if (currentMins >= openMins && currentMins <= closeMins) return true;
+        } else {
+          // فترة ممتدة لبعد منتصف الليل (مثال: 19:00 -> 02:00)
+          if (currentMins >= openMins) return true;
+        }
+      }
+    }
+
+    // ب) فحص الفترات الليلية الممتدة من يوم أمس (بعد 12 منتصف الليل)
+    const prevDayIndex = (dayIndex + 6) % 7;
+    const yesterday = schedule.days[String(prevDayIndex)];
+    if (yesterday && !yesterday.closed && Array.isArray(yesterday.shifts)) {
+      for (const s of yesterday.shifts) {
+        const openMins = parseTimeToMins(s.open);
+        const closeMins = parseTimeToMins(s.close);
+        if (openMins === null || closeMins === null) continue;
+        if (closeMins < openMins && currentMins <= closeMins) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  // 2) النظام القديم للتوافق مع البيانات السابقة
   if (workingDays && workingDays.trim()) {
     const wd = workingDays.trim();
-    const dayIndex = cairoDate.getDay(); // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
     if ((wd.includes("السبت - الخميس") || wd.includes("ماعدا الجمعة") || wd.includes("عدا الجمعة")) && dayIndex === 5) {
       return false;
     }
@@ -140,16 +212,10 @@ export function isBranchWithinWorkingHours(
   }
 
   if (!openingTime || !closingTime) return true;
-  const openParts = openingTime.split(":").map(Number);
-  const closeParts = closingTime.split(":").map(Number);
-  if (openParts.length < 2 || closeParts.length < 2 || isNaN(openParts[0]) || isNaN(closeParts[0])) {
-    return true;
-  }
-  const openMins = openParts[0] * 60 + (openParts[1] || 0);
-  const closeMins = closeParts[0] * 60 + (closeParts[1] || 0);
+  const openMins = parseTimeToMins(openingTime);
+  const closeMins = parseTimeToMins(closingTime);
+  if (openMins === null || closeMins === null) return true;
   if (openMins === closeMins) return true;
-
-  const currentMins = cairoDate.getHours() * 60 + cairoDate.getMinutes();
 
   if (closeMins > openMins) {
     return currentMins >= openMins && currentMins <= closeMins;

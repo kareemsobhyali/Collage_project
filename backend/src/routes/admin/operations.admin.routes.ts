@@ -6,7 +6,7 @@ import {
   awardLoyaltyPointsIfCompleted,
   sendOrderCancellationWhatsAppAlert
 } from "../../services/settings.service.js";
-import { notifyUserUpdated, notifyMenuItemAvailabilityChanged, sanitizeOrderForCustomer } from "../../sockets/socketManager.js";
+import { notifyUserUpdated, notifyMenuItemAvailabilityChanged, notifyDriverForceLogout, sanitizeOrderForCustomer } from "../../sockets/socketManager.js";
 import { stripSensitiveOrderFields } from "../../utils/security.helpers.js";
 import { 
   getDriverBranchConfig, 
@@ -741,6 +741,7 @@ router.patch("/drivers/:id/toggle-active", async (req: AuthRequest, res: Respons
 
     if (!updated.isActive) {
       await revokeTokensForPrincipal(`driver_${id}`);
+      notifyDriverForceLogout(id, "تم إيقاف حسابك مؤقتاً من قبل الإدارة");
     }
 
     res.json({ success: true, isActive: updated.isActive });
@@ -755,6 +756,8 @@ router.delete("/drivers/:id", async (req: AuthRequest, res: Response) => {
     const id = req.params.id as string;
     await prisma.deliveryDriver.delete({ where: { id } });
     await deleteDriverBranchConfig(id);
+    await revokeTokensForPrincipal(`driver_${id}`);
+    notifyDriverForceLogout(id, "تم حذف حساب كابتن التوصيل من المنصة");
 
     res.json({ success: true, message: "تم حذف كابتن التوصيل بنجاح ✅" });
   } catch (error) {

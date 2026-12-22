@@ -823,4 +823,21 @@ export function notifySupportTicketDeleted(ticketId: string, branchId?: string, 
   }
 }
 
+export function notifyBranchReviewSubmitted(branchId: string, payload: { avgRating: number; ratingsCount: number; review?: any }): void {
+  if (io) {
+    io.to(`branch_${branchId}`).emit("branch_review_submitted", { branchId, ...payload });
+    io.emit("branch_rating_updated", { branchId, avgRating: payload.avgRating, ratingsCount: payload.ratingsCount });
+  }
+}
+
+export function notifyDriverForceLogout(driverId: string, reason?: string): void {
+  if (io) {
+    io.to(`driver_${driverId}`).emit("driver_force_logout", {
+      driverId,
+      reason: reason || "تم حذف أو إيقاف حسابك من الإدارة، يرجى تسجيل الدخول مجدداً",
+    });
+  }
+}
+
+
 
