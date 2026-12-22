@@ -502,33 +502,33 @@ export const DriverModals: React.FC<any> = ({
 
                   {/* Message Thread */}
                   {(quickMessagesByOrder[selectedOrder.id]?.length || 0) > 0 && (
-                    <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 bg-slate-50 rounded-xl border border-slate-100">
+                    <div className="max-h-64 min-h-[140px] overflow-y-auto space-y-2 p-3 bg-slate-50 rounded-2xl border border-slate-200/80 overscroll-contain">
                       {quickMessagesByOrder[selectedOrder.id].map((msg: any) => {
                         const isMe = msg.senderRole === 'DRIVER';
                         return (
                           <div
                             key={msg.id}
-                            className={`flex flex-col max-w-[85%] rounded-xl px-2.5 py-1.5 text-xs ${
+                            className={`flex flex-col max-w-[85%] rounded-2xl px-3 py-2 text-xs shadow-2xs ${
                               isMe
                                 ? 'mr-auto bg-indigo-600 text-white rounded-tl-xs'
                                 : 'ml-auto bg-amber-100 text-amber-950 border border-amber-200 rounded-tr-xs'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2 text-[9px] opacity-80 font-bold mb-0.5">
+                            <div className="flex items-center justify-between gap-2 text-[10px] opacity-85 font-bold mb-0.5">
                               <span>{isMe ? 'أنت (الكابتن)' : `👤 العميل (${msg.senderName})`}</span>
                               <span className="font-mono">
                                 {new Date(msg.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
                               </span>
                             </div>
-                            <p className="font-bold leading-snug">{msg.text}</p>
+                            <p className="font-bold leading-relaxed text-[13px]">{msg.text}</p>
                           </div>
                         );
                       })}
                     </div>
                   )}
 
-                  {/* Preset Quick Chips */}
-                  <div className="flex flex-wrap gap-1.5">
+                  {/* Preset Quick Chips (Horizontal Scroll) */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {[
                       '📍 أنا وصلت عند البوابة الآن',
                       '🛵 دقيقتين وأكون عندك جهز نفسك',
@@ -539,7 +539,7 @@ export const DriverModals: React.FC<any> = ({
                         key={preset}
                         type="button"
                         onClick={() => handleSendDriverQuickMessage(selectedOrder, preset)}
-                        className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-900 border border-indigo-200 transition-all active:scale-95"
+                        className="shrink-0 whitespace-nowrap text-[11px] font-bold px-3 py-1.5 rounded-full bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-900 border border-indigo-200 transition-all active:scale-95"
                       >
                         {preset}
                       </button>

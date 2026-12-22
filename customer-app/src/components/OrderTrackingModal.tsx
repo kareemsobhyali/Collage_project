@@ -933,33 +933,33 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
               {/* Message Thread */}
               {quickMessages.length > 0 && (
-                <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 bg-slate-50 rounded-xl border border-slate-100">
+                <div className="max-h-64 min-h-[140px] overflow-y-auto space-y-2 p-3 bg-slate-50 rounded-2xl border border-slate-200/80 overscroll-contain">
                   {quickMessages.map((msg) => {
                     const isMe = msg.senderRole === 'CUSTOMER' || msg.senderRole === 'STUDENT';
                     return (
                       <div
                         key={msg.id}
-                        className={`flex flex-col max-w-[85%] rounded-xl px-2.5 py-1.5 text-xs ${
+                        className={`flex flex-col max-w-[85%] rounded-2xl px-3 py-2 text-xs shadow-2xs ${
                           isMe
                             ? 'ml-auto bg-indigo-600 text-white rounded-tr-xs self-start'
                             : 'mr-auto bg-emerald-100 text-emerald-950 border border-emerald-200 rounded-tl-xs self-end'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-[9px] opacity-80 font-bold mb-0.5">
+                        <div className="flex items-center justify-between gap-2 text-[10px] opacity-85 font-bold mb-0.5">
                           <span>{isMe ? 'أنت' : `🛵 كابتن ${msg.senderName}`}</span>
                           <span className="font-mono">
                             {new Date(msg.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
-                        <p className="font-bold leading-snug">{msg.text}</p>
+                        <p className="font-bold leading-relaxed text-[13px]">{msg.text}</p>
                       </div>
                     );
                   })}
                 </div>
               )}
 
-              {/* 1-Tap Quick Preset Chips */}
-              <div className="flex flex-wrap gap-1.5">
+              {/* 1-Tap Quick Preset Chips (Horizontal Scroll) */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {[
                   '👋 أنا بانتظارك في العنوان المحدد',
                   '⏱️ نازل حالا في الطريق ليك',
@@ -971,7 +971,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     type="button"
                     disabled={sendingQuickMsg}
                     onClick={() => handleSendStudentQuickMessage(preset)}
-                    className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200/80 transition-all active:scale-95 disabled:opacity-50"
+                    className="shrink-0 whitespace-nowrap text-[11px] font-bold px-3 py-1.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200/80 transition-all active:scale-95 disabled:opacity-50"
                   >
                     {preset}
                   </button>
