@@ -297,6 +297,61 @@ const getApkMetaHandler = async (req: Request, res: Response) => {
 router.get("/apk-meta", getApkMetaHandler);
 router.get("/apk-meta/:slug", getApkMetaHandler);
 
+// بث مباشر لملف APK الخاص بالمتجر (لتجاوز قيود CORS وتوفير شريط تقدم تحميل حقيقي بالبايت % في المتصفح)
+router.get("/apk-download/:slug", async (req: Request, res: Response) => {
+  try {
+    const rawSlug = typeof req.params.slug === "string" ? decodeURIComponent(req.params.slug).trim() : "";
+    if (!rawSlug) {
+      res.status(400).json({ error: "رابط المتجر غير صالح" });
+      return;
+    }
+
+    const branch = await prisma.branch.findFirst({
+      where: {
+        OR: [
+          { slug: { equals: rawSlug, mode: "insensitive" } },
+          { id: rawSlug },
+          { name: { equals: rawSlug, mode: "insensitive" } },
+        ],
+      },
+      select: { slug: true, id: true, apkStatus: true, apkUrl: true, apkSizeBytes: true },
+    });
+
+    if (!branch || branch.apkStatus !== "READY" || !branch.apkUrl) {
+      res.status(404).json({ error: "ملف APK لهذا المتجر غير جاهز بعد" });
+      return;
+    }
+
+    const upstream = await fetch(branch.apkUrl, { redirect: "follow" });
+    if (!upstream.ok || !upstream.body) {
+      res.status(502).json({ error: "تعذر جلب ملف APK من الخادم البعيد" });
+      return;
+    }
+
+    const safeFileSlug = (branch.slug || branch.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+    res.setHeader("Content-Type", "application/vnd.android.package-archive");
+    res.setHeader("Content-Disposition", `attachment; filename="UniFood-${safeFileSlug}.apk"`);
+    res.setHeader("Cache-Control", "public, max-age=300");
+    const contentLength = upstream.headers.get("content-length") || (branch.apkSizeBytes ? String(branch.apkSizeBytes) : "");
+    if (contentLength) {
+      res.setHeader("Content-Length", contentLength);
+    }
+
+    const { Readable } = await import("stream");
+    const nodeStream = Readable.fromWeb(upstream.body as any);
+    nodeStream.on("error", () => {
+      if (!res.headersSent) res.status(500).end();
+      else res.end();
+    });
+    nodeStream.pipe(res);
+  } catch (error) {
+    console.error("APK download proxy error:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "فشل تحميل ملف APK" });
+    }
+  }
+});
+
 // 0. استعراض البانرات الإعلانية الترويجية
 router.get("/banners", async (_req: Request, res: Response) => {
   try {

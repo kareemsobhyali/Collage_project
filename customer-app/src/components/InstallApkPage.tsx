@@ -383,10 +383,26 @@ export const InstallApkPage: React.FC<{
   };
 
   // معالجة الضغط على زر التثبيت
+  // تحديث تلقائي لحالة APK كل 15 ثانية أثناء البناء حتى يظهر زر التحميل المباشر فور جاهزية الملف
+  useEffect(() => {
+    if (!meta || meta.apkStatus !== 'BUILDING' || !slug) return;
+    const poll = setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/customer/apk-meta/${encodeURIComponent(slug)}`);
+        if (!res.ok) return;
+        const fresh: ApkMeta = await res.json();
+        setMeta(fresh);
+      } catch (_e) {}
+    }, 15000);
+    return () => clearInterval(poll);
+  }, [meta?.apkStatus, slug]);
+
   // تحميل مباشر لملف APK المخصص للمتجر بشريط تقدم حقيقي بالبايت والنسبة المئوية
   const handleDirectApkDownload = async () => {
     if (!meta?.apkUrl) return;
-    const apkFileName = `UniFood-${(meta.slug || 'store').replace(/[^a-zA-Z0-9_-]/g, '_')}.apk`;
+    const safeSlug = (meta.slug || slug || meta.branchId || 'store').trim();
+    const apkFileName = `UniFood-${safeSlug.replace(/[^a-zA-Z0-9_-]/g, '_')}.apk`;
+    const proxyDownloadUrl = `${API_BASE_URL}/customer/apk-download/${encodeURIComponent(safeSlug)}`;
     setIsInstalling(true);
     setApkDownloadDone(false);
     setInstallProgress(1);
@@ -394,7 +410,7 @@ export const InstallApkPage: React.FC<{
     setApkDownloadedMb('');
 
     try {
-      const response = await fetch(meta.apkUrl);
+      const response = await fetch(proxyDownloadUrl);
       if (!response.ok || !response.body) {
         const a = document.createElement('a');
         a.href = meta.apkUrl;
@@ -786,6 +802,14 @@ export const InstallApkPage: React.FC<{
 
           {/* Primary Action Area (Strict States: IDLE -> INSTALLING -> INSTALLED) */}
           <div className="w-full space-y-3">
+            {/* شارة اختيارية أثناء بناء ملف APK التلقائي */}
+            {meta?.apkStatus === 'BUILDING' && !isInstalled && !isInstalling && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center justify-center gap-2">
+                <span className="w-3.5 h-3.5 border-2 border-amber-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                <span>جاري تجهيز ملف APK المباشر لهذا المطعم... يمكنك استخدام التثبيت السريع الآن أو الانتظار قليلاً</span>
+              </div>
+            )}
+
             {/* 1) حالة التثبيت لم يبدأ بعد: إظهار زر التثبيت فقط */}
             {!isInstalled && !isInstalling && installProgress === 0 && !apkDownloadDone && (
               <button
