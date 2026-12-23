@@ -276,6 +276,10 @@ const getApkMetaHandler = async (req: Request, res: Response) => {
       operationalStatus: branch.operationalStatus,
       openingTime: branch.openingTime,
       closingTime: branch.closingTime,
+      apkStatus: (branch as any).apkStatus || "NONE",
+      apkUrl: (branch as any).apkUrl || null,
+      apkSizeBytes: (branch as any).apkSizeBytes || null,
+      apkBuiltAt: (branch as any).apkBuiltAt || null,
       featuredItems,
       appFeatures: [
         { title: "منيو المطعم كاملاً", desc: `تصفح كل أصناف ${branch.name} وأحجامها وإضافاتها في ثواني` },

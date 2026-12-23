@@ -38,6 +38,10 @@ interface ApkMeta {
   operationalStatus?: string;
   openingTime?: string;
   closingTime?: string;
+  apkStatus?: 'NONE' | 'BUILDING' | 'READY' | 'FAILED';
+  apkUrl?: string | null;
+  apkSizeBytes?: number | null;
+  apkBuiltAt?: string | null;
   totalBranches?: number;
   featuredItems?: Array<{
     id: string;
@@ -183,6 +187,8 @@ export const InstallApkPage: React.FC<{
   const [isInstalling, setIsInstalling] = useState(false);
   const [installProgress, setInstallProgress] = useState(0);
   const [installStageText, setInstallStageText] = useState('');
+  const [apkDownloadDone, setApkDownloadDone] = useState(false);
+  const [apkDownloadedMb, setApkDownloadedMb] = useState('');
   const progressTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const fallbackTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showIosGuide, setShowIosGuide] = useState(false);
@@ -377,7 +383,93 @@ export const InstallApkPage: React.FC<{
   };
 
   // معالجة الضغط على زر التثبيت
+  // تحميل مباشر لملف APK المخصص للمتجر بشريط تقدم حقيقي بالبايت والنسبة المئوية
+  const handleDirectApkDownload = async () => {
+    if (!meta?.apkUrl) return;
+    const apkFileName = `UniFood-${(meta.slug || 'store').replace(/[^a-zA-Z0-9_-]/g, '_')}.apk`;
+    setIsInstalling(true);
+    setApkDownloadDone(false);
+    setInstallProgress(1);
+    setInstallStageText('جاري بدء تحميل ملف التطبيق...');
+    setApkDownloadedMb('');
+
+    try {
+      const response = await fetch(meta.apkUrl);
+      if (!response.ok || !response.body) {
+        const a = document.createElement('a');
+        a.href = meta.apkUrl;
+        a.download = apkFileName;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setInstallProgress(100);
+        setApkDownloadDone(true);
+        setInstallStageText('بدأ تحميل ملف التطبيق APK على جهازك ✅');
+        setIsInstalling(false);
+        return;
+      }
+
+      const contentLength = Number(response.headers.get('content-length')) || meta.apkSizeBytes || 0;
+      const reader = response.body.getReader();
+      const chunks: BlobPart[] = [];
+      let received = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.length;
+          const gotMb = (received / 1048576).toFixed(2);
+          if (contentLength > 0) {
+            const totalMb = (contentLength / 1048576).toFixed(2);
+            const pct = Math.min(99, Math.max(1, Math.round((received / contentLength) * 100)));
+            setInstallProgress(pct);
+            setApkDownloadedMb(`${gotMb} / ${totalMb} MB`);
+            setInstallStageText(`جاري تحميل التطبيق (${gotMb} / ${totalMb} MB)...`);
+          } else {
+            setInstallProgress(Math.min(95, Math.round(received / 40000)));
+            setApkDownloadedMb(`${gotMb} MB`);
+            setInstallStageText(`جاري تحميل التطبيق (${gotMb} MB)...`);
+          }
+        }
+      }
+
+      const blob = new Blob(chunks, { type: 'application/vnd.android.package-archive' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = apkFileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+
+      setInstallProgress(100);
+      setApkDownloadDone(true);
+      setInstallStageText('اكتمل تحميل ملف APK بنجاح! ✅');
+    } catch (_err) {
+      const a = document.createElement('a');
+      a.href = meta.apkUrl;
+      a.download = apkFileName;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setInstallProgress(100);
+      setApkDownloadDone(true);
+      setInstallStageText('بدأ تحميل ملف التطبيق APK — افتحه من إشعارات الجهاز للتثبيت');
+    } finally {
+      setIsInstalling(false);
+    }
+  };
+
   const handleInstallClick = async () => {
+    if (meta?.apkStatus === 'READY' && meta?.apkUrl && !isRunningInNativeApk()) {
+      await handleDirectApkDownload();
+      return;
+    }
     // 1. إذا كان التطبيق مثبتاً بالفعل على الهاتف
     if (isInstalled) {
       window.location.href = webTargetUrl;
@@ -695,15 +787,51 @@ export const InstallApkPage: React.FC<{
           {/* Primary Action Area (Strict States: IDLE -> INSTALLING -> INSTALLED) */}
           <div className="w-full space-y-3">
             {/* 1) حالة التثبيت لم يبدأ بعد: إظهار زر التثبيت فقط */}
-            {!isInstalled && !isInstalling && installProgress === 0 && (
+            {!isInstalled && !isInstalling && installProgress === 0 && !apkDownloadDone && (
               <button
                 type="button"
                 onClick={handleInstallClick}
                 className="w-full py-3.5 px-6 rounded-2xl font-black text-sm sm:text-base transition-all duration-200 shadow-lg flex items-center justify-center gap-2.5 active:scale-[0.98] cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-600/25"
               >
                 <Download className="w-5 h-5" />
-                <span>تثبيت تطبيق {meta.name}</span>
+                <span>
+                  {meta?.apkStatus === 'READY' && meta?.apkUrl
+                    ? `تحميل وتثبيت تطبيق ${meta.name} (APK${meta.apkSizeBytes ? ` • ${(meta.apkSizeBytes / 1048576).toFixed(1)} MB` : ''})`
+                    : `تثبيت تطبيق ${meta.name}`}
+                </span>
               </button>
+            )}
+
+            {/* حالة اكتمال تحميل ملف APK المباشر */}
+            {apkDownloadDone && !isInstalling && (
+              <div className="space-y-3 animate-fadeIn">
+                <div className="rounded-2xl p-4 space-y-2 text-right border bg-emerald-50 border-emerald-200">
+                  <div className="flex items-center justify-between text-xs font-black">
+                    <span className="text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>{installStageText || 'اكتمل تحميل ملف APK بنجاح! ✅'}</span>
+                    </span>
+                    <span className="font-mono text-emerald-700">100%</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-white rounded-full overflow-hidden border border-emerald-200/80">
+                    <div className="h-full w-full rounded-full bg-emerald-600" />
+                  </div>
+                  {apkDownloadedMb && (
+                    <span className="text-[11px] font-mono text-emerald-700 block">{apkDownloadedMb}</span>
+                  )}
+                  <p className="text-[11px] text-emerald-800 font-semibold leading-snug">
+                    افتح ملف <strong>APK</strong> من إشعارات الجهاز أو مجلد التنزيلات (Downloads) لإتمام التثبيت فوراً.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDirectApkDownload}
+                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>إعادة تحميل ملف APK</span>
+                </button>
+              </div>
             )}
 
             {/* 2) حالة جاري التثبيت: إخفاء زر التثبيت وإخفاء زر الفتح تماماً وإظهار كارت التقدم فقط */}

@@ -519,6 +519,41 @@ export const AdminBranchesAndZonesTabs: React.FC<any> = ({
                         <Calendar className="w-3.5 h-3.5 text-violet-600 shrink-0" />
                         <span>تجديد الاشتراك</span>
                       </button>
+
+                      <button
+                        type="button"
+                        disabled={branch.apkStatus === 'BUILDING'}
+                        onClick={async () => {
+                          try {
+                            const res = await api.buildAdminBranchApk(branch.id);
+                            alert(res?.message || 'تم بدء بناء ملف APK تلقائياً عبر GitHub Actions (يستغرق 2–3 دقائق)');
+                            fetchDashboardData?.();
+                          } catch (err: any) {
+                            alert(err?.message || 'تعذر بدء بناء ملف APK — تأكد من ضبط GITHUB_TOKEN على السيرفر');
+                          }
+                        }}
+                        className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-black transition-all border shadow-2xs active:scale-95 ${
+                          branch.apkStatus === 'READY'
+                            ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200 cursor-pointer'
+                            : branch.apkStatus === 'BUILDING'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200 opacity-85 cursor-wait'
+                            : branch.apkStatus === 'FAILED'
+                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200 cursor-pointer'
+                            : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 cursor-pointer'
+                        }`}
+                        title={branch.apkError || 'توليد أو تحديث ملف APK المخصص لهذا المتجر تلقائياً'}
+                      >
+                        <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {branch.apkStatus === 'READY'
+                            ? `تحديث APK${branch.apkSizeBytes ? ` (${(branch.apkSizeBytes / 1048576).toFixed(1)} MB)` : ''}`
+                            : branch.apkStatus === 'BUILDING'
+                            ? 'جاري بناء APK...'
+                            : branch.apkStatus === 'FAILED'
+                            ? 'إعادة بناء APK'
+                            : 'بناء APK'}
+                        </span>
+                      </button>
                     </div>
                   </div>
                 </div>

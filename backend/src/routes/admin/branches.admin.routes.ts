@@ -356,9 +356,31 @@ router.post("/branches", async (req: AuthRequest, res: Response) => {
     });
 
     notifyBranchesListChanged();
+
+    // إطلاق بناء APK تلقائي في الخلفية عبر GitHub Actions بدون تعطيل استجابة إنشاء الفرع
+    import("../../services/apkBuilder.service.js")
+      .then(({ triggerBranchApkBuild }) => triggerBranchApkBuild(branch.id))
+      .catch(() => {});
   } catch (error) {
     console.error("Create branch error:", error);
     res.status(500).json({ error: "فشل إنشاء الفرع" });
+  }
+});
+
+// تشغيل أو إعادة بناء ملف APK مخصص للفرع تلقائياً عبر GitHub Actions
+router.post("/branches/:id/build-apk", async (req: AuthRequest, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const { triggerBranchApkBuild } = await import("../../services/apkBuilder.service.js");
+    const result = await triggerBranchApkBuild(id);
+    if (!result.triggered) {
+      res.status(400).json({ error: result.reason || "تعذر تشغيل بناء ملف APK", triggered: false });
+      return;
+    }
+    res.json({ success: true, triggered: true, message: "تم بدء بناء ملف APK تلقائياً عبر GitHub Actions (يستغرق 2–3 دقائق)" });
+  } catch (error) {
+    console.error("Build branch APK error:", error);
+    res.status(500).json({ error: "فشل تشغيل بناء ملف APK" });
   }
 });
 

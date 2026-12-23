@@ -1,0 +1,168 @@
+name: Build Single Store APK (Automated)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_id:
+        description: 'Branch ID in UniFood DB'
+        required: true
+        type: string
+      slug:
+        description: 'URL slug for the store (e.g. divado)'
+        required: true
+        type: string
+      app_name:
+        description: 'Display name of the store APK'
+        required: true
+        type: string
+      start_url:
+        description: 'Store start URL (e.g. https://unifood.store/divado)'
+        required: true
+        type: string
+      logo_url:
+        description: 'Optional URL to store logo image'
+        required: false
+        default: ''
+        type: string
+      webhook_url:
+        description: 'Backend webhook URL to report build result'
+        required: false
+        default: 'https://unifood.store/api/webhooks/branch-apk-ready'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-store-apk:
+    name: Build APK for ${{ github.event.inputs.slug }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.5
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Prepare Store Icon & Keystore
+        run: |
+          SAFE_LOGO="customer-app/public/logo.png"
+          LOGO_URL="${{ github.event.inputs.logo_url }}"
+          if [ -n "$LOGO_URL" ]; then
+            if curl -fsSL --max-time 20 "$LOGO_URL" -o /tmp/store_logo.raw; then
+              # Resize/convert safely to PNG 512x512 if ImageMagick is present, otherwise use raw file
+              if command -v convert >/dev/null 2>&1; then
+                convert /tmp/store_logo.raw -resize 512x512^ -gravity center -extent 512x512 PNG32:/tmp/store_logo.png && SAFE_LOGO="/tmp/store_logo.png"
+              else
+                cp /tmp/store_logo.raw /tmp/store_logo.png && SAFE_LOGO="/tmp/store_logo.png"
+              fi
+            fi
+          fi
+
+          mkdir -p android-app/app/src/main/res/drawable
+          cp -f "$SAFE_LOGO" android-app/app/src/main/res/drawable/ic_launcher.png
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            mkdir -p "android-app/app/src/main/res/$dir"
+            cp -f "$SAFE_LOGO" "android-app/app/src/main/res/$dir/ic_launcher.png"
+          done
+
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android-app/app/release.keystore
+          elif [ ! -f android-app/app/release.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore android-app/app/release.keystore \
+              -alias unifood \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass unifood123 \
+              -keypass unifood123 \
+              -dname "CN=UniFood, OU=Stores, O=UniFood, L=Cairo, ST=Cairo, C=EG"
+          fi
+
+      - name: Build Signed Store APK
+        id: build
+        working-directory: android-app
+        env:
+          RAW_SLUG: ${{ github.event.inputs.slug }}
+          APP_NAME: ${{ github.event.inputs.app_name }}
+          START_URL: ${{ github.event.inputs.start_url }}
+          KEYSTORE_FILE: "release.keystore"
+          KEYSTORE_PASSWORD: "unifood123"
+          KEY_ALIAS: "unifood"
+          KEY_PASSWORD: "unifood123"
+        run: |
+          SAFE_ID=$(echo "$RAW_SLUG" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/_/g' | sed 's/__*/_/g' | sed 's/^_//;s/_$//')
+          if [ -z "$SAFE_ID" ]; then SAFE_ID="store"; fi
+          # Android package segments cannot start with a digit
+          if echo "$SAFE_ID" | grep -qE '^[0-9]'; then SAFE_ID="s_${SAFE_ID}"; fi
+          APP_ID="com.unifood.store.${SAFE_ID}"
+          FLAVOR_PATH="/${RAW_SLUG}"
+          OUT_NAME="UniFood-${SAFE_ID}.apk"
+
+          echo "Building APP_ID=$APP_ID APP_NAME=$APP_NAME START_URL=$START_URL"
+          gradle assembleStudentRelease \
+            -PCUSTOM_APP_ID="$APP_ID" \
+            -PCUSTOM_APP_NAME="$APP_NAME" \
+            -PCUSTOM_START_URL="$START_URL" \
+            -PCUSTOM_FLAVOR_PATH="$FLAVOR_PATH" \
+            --no-daemon
+
+          BUILT_APK=$(find app/build/outputs/apk/student/release -name "*.apk" | head -n 1)
+          cp "$BUILT_APK" "../${OUT_NAME}"
+          APK_SIZE=$(stat -c%s "../${OUT_NAME}")
+          echo "apk_file=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_size=${APK_SIZE}" >> "$GITHUB_OUTPUT"
+          ls -lh "../${OUT_NAME}"
+
+      - name: Publish Store APK to GitHub Releases (branch-apks)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: branch-apks
+          name: "📦 تطبيقات المتاجر والمطاعم (توليد تلقائي)"
+          body: "ملفات APK الموقّعة والمولّدة تلقائياً لكل مطعم وسوبرماركت مشترك في منصة UniFood."
+          files: ./${{ steps.build.outputs.apk_file }}
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Notify UniFood Backend Webhook (Success)
+        if: success()
+        env:
+          WEBHOOK_URL: ${{ github.event.inputs.webhook_url }}
+          WEBHOOK_SECRET: ${{ secrets.APK_WEBHOOK_SECRET }}
+          BRANCH_ID: ${{ github.event.inputs.branch_id }}
+          APK_FILE: ${{ steps.build.outputs.apk_file }}
+          APK_SIZE: ${{ steps.build.outputs.apk_size }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then exit 0; fi
+          DOWNLOAD_URL="https://github.com/${REPO}/releases/download/branch-apks/${APK_FILE}"
+          PAYLOAD=$(node -e "console.log(JSON.stringify({ branchId: process.env.BRANCH_ID, status: 'READY', apkUrl: process.env.DOWNLOAD_URL, apkSizeBytes: Number(process.env.APK_SIZE) || 0 }))" DOWNLOAD_URL="$DOWNLOAD_URL")
+          curl -fsSL -X POST "$WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-apk-webhook-secret: ${WEBHOOK_SECRET}" \
+            -d "$PAYLOAD" || true
+
+      - name: Notify UniFood Backend Webhook (Failure)
+        if: failure()
+        env:
+          WEBHOOK_URL: ${{ github.event.inputs.webhook_url }}
+          WEBHOOK_SECRET: ${{ secrets.APK_WEBHOOK_SECRET }}
+          BRANCH_ID: ${{ github.event.inputs.branch_id }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then exit 0; fi
+          PAYLOAD=$(node -e "console.log(JSON.stringify({ branchId: process.env.BRANCH_ID, status: 'FAILED', apkError: 'GitHub Actions build failed — check Actions logs' }))")
+          curl -fsSL -X POST "$WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-apk-webhook-secret: ${WEBHOOK_SECRET}" \
+            -d "$PAYLOAD" || true

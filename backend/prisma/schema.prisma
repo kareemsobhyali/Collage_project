@@ -84,6 +84,11 @@ model Branch {
   subscriptionAutoSuspend    Boolean               @default(true)
   subscriptionReminderSentAt DateTime?
   subscriptionNotes          String?
+  apkStatus                  String                @default("NONE") // NONE | BUILDING | READY | FAILED
+  apkUrl                     String?
+  apkSizeBytes               Int?
+  apkBuiltAt                 DateTime?
+  apkError                   String?
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
   users             BranchUser[]

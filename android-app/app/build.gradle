@@ -3,6 +3,10 @@ plugins {
 }
 
 def baseServerUrl = project.hasProperty('BASE_URL') ? project.property('BASE_URL').toString().replaceAll('/+$', '') : 'https://unifood.store'
+def customAppId = project.hasProperty('CUSTOM_APP_ID') ? project.property('CUSTOM_APP_ID').toString().trim() : ''
+def customAppName = project.hasProperty('CUSTOM_APP_NAME') ? project.property('CUSTOM_APP_NAME').toString().trim() : ''
+def customStartUrl = project.hasProperty('CUSTOM_START_URL') ? project.property('CUSTOM_START_URL').toString().trim() : ''
+def customFlavorPath = project.hasProperty('CUSTOM_FLAVOR_PATH') ? project.property('CUSTOM_FLAVOR_PATH').toString().trim() : ''
 
 android {
     namespace 'com.unifood.app'
@@ -64,11 +68,11 @@ android {
     productFlavors {
         student {
             dimension "role"
-            applicationId "com.unifood.student"
-            resValue "string", "app_name", "UniFood | يونيفود"
-            buildConfigField "String", "START_URL", "\"${baseServerUrl}/\""
-            buildConfigField "String", "FLAVOR_PATH", "\"/\""
-            buildConfigField "String", "FLAVOR_TYPE", "\"student\""
+            applicationId(customAppId ? customAppId : "com.unifood.student")
+            resValue "string", "app_name", (customAppName ? customAppName : "UniFood | يونيفود")
+            buildConfigField "String", "START_URL", "\"${customStartUrl ? customStartUrl : baseServerUrl + '/'}\""
+            buildConfigField "String", "FLAVOR_PATH", "\"${customFlavorPath ? customFlavorPath : '/'}\""
+            buildConfigField "String", "FLAVOR_TYPE", "\"${customAppId ? 'branch_store' : 'student'}\""
             buildConfigField "boolean", "KEEP_SCREEN_ON", "false"
             buildConfigField "int", "STATUS_BAR_COLOR", "0xFF4F46E5"
         }

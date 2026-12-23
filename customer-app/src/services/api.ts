@@ -1877,6 +1877,16 @@ export const api = {
     return data;
   },
 
+  async buildAdminBranchApk(branchId: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/branches/${branchId}/build-apk`, {
+      method: 'POST',
+      headers: getAdminHeaders(),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'فشل تشغيل بناء ملف APK');
+    return data;
+  },
+
   async assignBranchDriver(orderId: string, driverId: string | null) {
     const res = await fetch(`${API_BASE_URL}/branch/orders/${orderId}/assign-driver`, {
       method: 'PUT',

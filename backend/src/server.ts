@@ -380,6 +380,61 @@ app.use("/api/notifications", notificationsRoutes);
 app.use("/api/sms-gateway", smsGatewayRoutes);
 app.use("/api/upload", uploadRoutes);
 
+// Webhook آمن لاستقبال إشعار جاهزية ملف APK المولّد تلقائياً عبر GitHub Actions
+app.post("/api/webhooks/branch-apk-ready", async (req, res) => {
+  try {
+    const expectedSecret = (process.env.APK_WEBHOOK_SECRET || "").trim();
+    const incomingSecret = String(req.headers["x-apk-webhook-secret"] || req.body?.secret || "").trim();
+    if (!expectedSecret) {
+      res.status(503).json({ error: "APK_WEBHOOK_SECRET is not configured on server" });
+      return;
+    }
+    const cryptoMod = await import("crypto");
+    const a = Buffer.from(expectedSecret);
+    const b = Buffer.from(incomingSecret);
+    if (a.length !== b.length || !cryptoMod.timingSafeEqual(a, b)) {
+      res.status(401).json({ error: "Invalid webhook secret" });
+      return;
+    }
+
+    const branchId = String(req.body?.branchId || "").trim();
+    const status = String(req.body?.status || "").toUpperCase();
+    if (!branchId || (status !== "READY" && status !== "FAILED")) {
+      res.status(400).json({ error: "Invalid payload" });
+      return;
+    }
+
+    if (status === "READY") {
+      const apkUrl = String(req.body?.apkUrl || "").trim();
+      const apkSizeBytes = Number(req.body?.apkSizeBytes) || null;
+      await prisma.branch.update({
+        where: { id: branchId },
+        data: {
+          apkStatus: "READY",
+          apkUrl: apkUrl || null,
+          apkSizeBytes,
+          apkBuiltAt: new Date(),
+          apkError: null,
+        },
+      });
+    } else {
+      const apkError = String(req.body?.apkError || "Build failed").slice(0, 500);
+      await prisma.branch.update({
+        where: { id: branchId },
+        data: {
+          apkStatus: "FAILED",
+          apkError,
+        },
+      });
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[APK Webhook] Error:", err);
+    res.status(500).json({ error: "Failed to process APK webhook" });
+  }
+});
+
 // فحص صحة الخادم وقاعدة البيانات
 app.get("/api/health", async (_req, res) => {
   try {
@@ -810,6 +865,11 @@ async function autoSyncDatabaseSchema() {
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "freeDeliveryDays" TEXT DEFAULT 'SUN,MON,TUE,WED,THU,FRI,SAT';`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "freeDeliveryStartTime" TEXT;`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "freeDeliveryEndTime" TEXT;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "apkStatus" TEXT DEFAULT 'NONE';`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "apkUrl" TEXT;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "apkSizeBytes" INTEGER;`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "apkBuiltAt" TIMESTAMP(3);`,
+      `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "apkError" TEXT;`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "freeDeliveryIncludesDeals" BOOLEAN DEFAULT true;`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "googleMapsUrl" TEXT;`,
       `ALTER TABLE "Branch" ADD COLUMN IF NOT EXISTS "deliveryZoneMode" TEXT DEFAULT 'GPS_RADIUS';`,
