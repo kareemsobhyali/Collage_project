@@ -155,7 +155,7 @@ export const LiveOrderMap: React.FC<LiveOrderMapProps> = ({
     studentMarkerRef.current = L.marker([studentCoords.lat, studentCoords.lng], { icon: studentIcon }).addTo(map);
     driverMarkerRef.current = L.marker([currentDriverPos.lat, currentDriverPos.lng], { icon: driverIcon }).addTo(map);
 
-    // خط المسار بين الطيار وموقع العميل
+    // خط المسار بين الطيار وموقع العميل (يتم تحديثه تلقائياً بمسار الشوارع الحقيقي من OSRM)
     polylineRef.current = L.polyline(
       [
         [currentDriverPos.lat, currentDriverPos.lng],
@@ -163,11 +163,37 @@ export const LiveOrderMap: React.FC<LiveOrderMapProps> = ({
       ],
       {
         color: '#10b981',
-        weight: 4,
-        dashArray: '6, 8',
-        opacity: 0.85,
+        weight: 5,
+        opacity: 0.9,
       }
     ).addTo(map);
+
+    // جلب مسار الشوارع الحقيقي فور فتح الخريطة
+    const initialOsrmUrl = `https://router.project-osrm.org/route/v1/driving/${currentDriverPos.lng},${currentDriverPos.lat};${studentCoords.lng},${studentCoords.lat}?overview=full&geometries=geojson`;
+    let initCancelled = false;
+    fetch(initialOsrmUrl)
+      .then((r) => r.json())
+      .then((data) => {
+        if (initCancelled || !polylineRef.current) return;
+        const route = data?.routes?.[0];
+        const coords = route?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length > 1) {
+          const latLngs: L.LatLngExpression[] = coords.map((c: [number, number]) => [c[1], c[0]]);
+          polylineRef.current.setLatLngs(latLngs);
+          polylineRef.current.setStyle({ dashArray: undefined, weight: 5 });
+          if (typeof route.distance === 'number' && route.distance > 0) {
+            setDistanceMeters(route.distance);
+          }
+          if (typeof route.duration === 'number' && route.duration > 0) {
+            setEtaMinutes(Math.max(1, Math.ceil(route.duration / 60)));
+          }
+        }
+      })
+      .catch(() => {
+        if (!initCancelled && polylineRef.current) {
+          polylineRef.current.setStyle({ dashArray: '6, 8', weight: 4 });
+        }
+      });
 
     // ضبط الرؤية لتشمل العلامات كلها
     const group = L.featureGroup([
@@ -178,55 +204,76 @@ export const LiveOrderMap: React.FC<LiveOrderMapProps> = ({
     map.fitBounds(group.getBounds().pad(0.2));
 
     return () => {
+      initCancelled = true;
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
-  // 2. تحديث موقع الطيار الحي عند وصول إحداثيات جديدة عبر السوكيت
+  // 2. تحديث موقع الطيار الحي ومسار الشوارع الحقيقي عند وصول إحداثيات جديدة عبر السوكيت
   useEffect(() => {
-    if (!liveDriverCoords) return;
+    const activeDriverPos = liveDriverCoords || initialDriverCoords;
+    if (!activeDriverPos) return;
 
-    const newDist = calculateDistanceMeters(
-      liveDriverCoords.lat,
-      liveDriverCoords.lng,
+    const fallbackDist = calculateDistanceMeters(
+      activeDriverPos.lat,
+      activeDriverPos.lng,
       studentCoords.lat,
       studentCoords.lng
     );
-    setDistanceMeters(newDist);
-    setEtaMinutes(calculateEtaMinutes(newDist));
+    setDistanceMeters(fallbackDist);
+    setEtaMinutes(calculateEtaMinutes(fallbackDist));
 
     if (driverMarkerRef.current) {
-      driverMarkerRef.current.setLatLng([liveDriverCoords.lat, liveDriverCoords.lng]);
+      driverMarkerRef.current.setLatLng([activeDriverPos.lat, activeDriverPos.lng]);
     }
-
-    if (polylineRef.current) {
-      polylineRef.current.setLatLngs([
-        [liveDriverCoords.lat, liveDriverCoords.lng],
-        [studentCoords.lat, studentCoords.lng],
-      ]);
-    }
-  }, [liveDriverCoords?.lat, liveDriverCoords?.lng, studentCoords.lat, studentCoords.lng]);
-
-  // 3. تحديث موقع العميل الفعلي في حال قراءة الـ GPS اللحظي لجهازه
-  useEffect(() => {
     if (studentMarkerRef.current && studentCoords) {
       studentMarkerRef.current.setLatLng([studentCoords.lat, studentCoords.lng]);
     }
-    const driverPos = liveDriverCoords || initialDriverCoords || restaurantCoords || DEFAULT_CAMPUS_RESTAURANT_COORDS;
-    const newDist = calculateDistanceMeters(driverPos.lat, driverPos.lng, studentCoords.lat, studentCoords.lng);
-    setDistanceMeters(newDist);
-    setEtaMinutes(calculateEtaMinutes(newDist));
 
-    if (polylineRef.current) {
-      polylineRef.current.setLatLngs([
-        [driverPos.lat, driverPos.lng],
-        [studentCoords.lat, studentCoords.lng],
-      ]);
-    }
-  }, [studentCoords.lat, studentCoords.lng]);
+    if (!polylineRef.current) return;
 
-  // 4. تحديث موقع المطعم في حال تعديله من شاشة الإعدادات
+    const straightPoints: L.LatLngExpression[] = [
+      [activeDriverPos.lat, activeDriverPos.lng],
+      [studentCoords.lat, studentCoords.lng],
+    ];
+
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${activeDriverPos.lng},${activeDriverPos.lat};${studentCoords.lng},${studentCoords.lat}?overview=full&geometries=geojson`;
+    let cancelled = false;
+    fetch(osrmUrl)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled || !polylineRef.current) return;
+        const route = data?.routes?.[0];
+        const coords = route?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length > 1) {
+          const latLngs: L.LatLngExpression[] = coords.map((c: [number, number]) => [c[1], c[0]]);
+          polylineRef.current.setLatLngs(latLngs);
+          polylineRef.current.setStyle({ dashArray: undefined, weight: 5 });
+          if (typeof route.distance === 'number' && route.distance > 0) {
+            setDistanceMeters(route.distance);
+          }
+          if (typeof route.duration === 'number' && route.duration > 0) {
+            setEtaMinutes(Math.max(1, Math.ceil(route.duration / 60)));
+          }
+        } else {
+          polylineRef.current.setLatLngs(straightPoints);
+          polylineRef.current.setStyle({ dashArray: '6, 8', weight: 4 });
+        }
+      })
+      .catch(() => {
+        if (!cancelled && polylineRef.current) {
+          polylineRef.current.setLatLngs(straightPoints);
+          polylineRef.current.setStyle({ dashArray: '6, 8', weight: 4 });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [liveDriverCoords?.lat, liveDriverCoords?.lng, initialDriverCoords?.lat, initialDriverCoords?.lng, studentCoords.lat, studentCoords.lng]);
+
+  // 3. تحديث موقع المطعم في حال تعديله من شاشة الإعدادات
   useEffect(() => {
     if (restaurantMarkerRef.current && restaurantCoords) {
       restaurantMarkerRef.current.setLatLng([restaurantCoords.lat, restaurantCoords.lng]);
