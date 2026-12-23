@@ -181,6 +181,8 @@ export const InstallApkPage: React.FC<{
     );
   });
   const [isInstalling, setIsInstalling] = useState(false);
+  const [installProgress, setInstallProgress] = useState(0);
+  const [installStageText, setInstallStageText] = useState('');
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [showInstallHelpModal, setShowInstallHelpModal] = useState(false);
   const [showInstallBanner, setShowInstallBanner] = useState(true);
@@ -225,7 +227,10 @@ export const InstallApkPage: React.FC<{
     window.addEventListener('pwa_prompt_available', syncPrompt);
 
     const handleAppInstalled = () => {
+      setInstallProgress(100);
+      setInstallStageText('تم تثبيت التطبيق بنجاح! ✅');
       setIsInstalled(true);
+      setIsInstalling(false);
       setInstallPrompt(null);
       setDeferredInstallPrompt(null);
       setShowInstallBanner(false);
@@ -433,21 +438,34 @@ export const InstallApkPage: React.FC<{
       }
 
       if (promptObj && typeof promptObj.prompt === 'function') {
+        setInstallProgress(25);
+        setInstallStageText('جاري تجهيز ملفات التطبيق...');
+
         // إظهار نافذة التثبيت الرسمية للنظام مباشرة بدون أي شاشة تعليمات مزعجة
         await promptObj.prompt();
+        setInstallProgress(60);
+        setInstallStageText('جاري تثبيت التطبيق على جهازك...');
 
         // انتظار قرار المستخدم براحة تامة بدون مؤقت سباق زمني
         const choice = await promptObj.userChoice;
 
         if (choice?.outcome === 'accepted') {
-          setIsInstalled(true);
+          setInstallProgress(90);
+          setInstallStageText('جاري إنشاء أيقونة التطبيق على الشاشة الرئيسية...');
           setDeferredInstallPrompt(null);
           setInstallPrompt(null);
           setShowInstallBanner(false);
+          // في حال لم يُطلق المتصفح حدث appinstalled سريعاً، نكمل الشريط إلى 100% بعد لحظات
           setTimeout(() => {
-            window.location.href = webTargetUrl;
-          }, 1000);
+            setInstallProgress(100);
+            setInstallStageText('تم تثبيت التطبيق بنجاح! ✅');
+            setIsInstalled(true);
+            setIsInstalling(false);
+          }, 1800);
           return;
+        } else {
+          setInstallProgress(0);
+          setInstallStageText('');
         }
       } else {
         // إذا كان النظام يعمل بالفعل كتطبيق
@@ -639,15 +657,35 @@ export const InstallApkPage: React.FC<{
           </div>
         )}
 
-        {/* Primary Action Button (Install App) */}
+        {/* Primary Action Button (Install App / Open Installed App) */}
         <div className="w-full max-w-sm space-y-3 mb-8">
           <button
             type="button"
-            onClick={handleInstallClick}
-            disabled={isInstalling}
+            onClick={() => {
+              if (isInstalled) {
+                // محاولة فتح التطبيق المثبت مباشرة على أندرويد، مع الرجوع الآمن لرابط التطبيق
+                try {
+                  const fullTarget = webTargetUrl.startsWith('http')
+                    ? new URL(webTargetUrl)
+                    : new URL(webTargetUrl, window.location.origin);
+                  const isAndroid = /android/i.test(navigator.userAgent);
+                  if (isAndroid && !isRunningInNativeApk() && !window.matchMedia('(display-mode: standalone)').matches) {
+                    const intentUrl = `intent://${fullTarget.host}${fullTarget.pathname}${fullTarget.search}#Intent;scheme=${fullTarget.protocol.replace(':', '')};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fullTarget.toString())};end`;
+                    window.location.href = intentUrl;
+                    return;
+                  }
+                  window.location.href = fullTarget.toString();
+                } catch (_e) {
+                  window.location.href = webTargetUrl;
+                }
+                return;
+              }
+              handleInstallClick();
+            }}
+            disabled={isInstalling && !isInstalled}
             className={`w-full py-4 px-6 rounded-2xl font-black text-sm sm:text-base transition-all duration-300 shadow-xl flex items-center justify-center gap-2.5 active:scale-98 cursor-pointer relative overflow-hidden group ${
               isInstalled
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-emerald-600/30'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-600/30'
                 : 'bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white shadow-indigo-600/40 hover:shadow-indigo-600/60'
             }`}
           >
@@ -656,12 +694,12 @@ export const InstallApkPage: React.FC<{
             {isInstalled ? (
               <>
                 <CheckCircle2 className="w-5 h-5 text-emerald-200" />
-                <span>افتح التطبيق المثبت على جهازك</span>
+                <span>افتح التطبيق الآن 🚀</span>
               </>
             ) : isInstalling ? (
               <>
                 <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                <span>جاري فتح شاشة التثبيت...</span>
+                <span>جاري التثبيت... {installProgress > 0 ? `${installProgress}%` : ''}</span>
               </>
             ) : (
               <>
@@ -670,6 +708,33 @@ export const InstallApkPage: React.FC<{
               </>
             )}
           </button>
+
+          {/* Install Progress Bar (%) */}
+          {(isInstalling || installProgress > 0) && (
+            <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-3 space-y-2 text-right animate-fadeIn">
+              <div className="flex items-center justify-between text-[11px] font-black">
+                <span className={installProgress === 100 ? 'text-emerald-400' : 'text-indigo-300'}>
+                  {installStageText || 'جاري تثبيت التطبيق...'}
+                </span>
+                <span className="font-mono text-white">{installProgress}%</span>
+              </div>
+              <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ease-out ${
+                    installProgress === 100
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                      : 'bg-gradient-to-r from-indigo-500 via-purple-500 to-amber-400'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(0, installProgress))}%` }}
+                />
+              </div>
+              {installProgress === 100 && (
+                <p className="text-[10px] text-slate-300 font-medium leading-snug">
+                  اضغط على زر «افتح التطبيق الآن» أعلاه، أو افتح أيقونة <strong className="text-white">{meta.name}</strong> من شاشتك الرئيسية.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-center gap-2 text-[11px] text-slate-400 font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
