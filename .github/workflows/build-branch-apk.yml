@@ -146,8 +146,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ -z "$WEBHOOK_URL" ]; then exit 0; fi
-          DOWNLOAD_URL="https://github.com/${REPO}/releases/download/branch-apks/${APK_FILE}"
-          PAYLOAD=$(node -e "console.log(JSON.stringify({ branchId: process.env.BRANCH_ID, status: 'READY', apkUrl: process.env.DOWNLOAD_URL, apkSizeBytes: Number(process.env.APK_SIZE) || 0 }))" DOWNLOAD_URL="$DOWNLOAD_URL")
+          export DOWNLOAD_URL="https://github.com/${REPO}/releases/download/branch-apks/${APK_FILE}"
+          PAYLOAD=$(node -e "console.log(JSON.stringify({ branchId: process.env.BRANCH_ID, status: 'READY', apkUrl: process.env.DOWNLOAD_URL, apkSizeBytes: Number(process.env.APK_SIZE) || 0 }))")
+          echo "Sending webhook payload: $PAYLOAD"
           curl -fsSL -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "x-apk-webhook-secret: ${WEBHOOK_SECRET}" \
