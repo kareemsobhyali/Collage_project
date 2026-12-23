@@ -742,21 +742,21 @@ export const InstallApkPage: React.FC<{
         <div className="w-full bg-white border border-slate-200/90 rounded-3xl p-6 shadow-sm flex flex-col items-center">
           {/* App Icon */}
           <div className="relative mb-4">
-            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-slate-50 p-1.5 border border-slate-200 shadow-md overflow-hidden flex items-center justify-center">
+            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white p-2 border border-slate-200 shadow-md overflow-hidden flex items-center justify-center">
               {meta.logoUrl ? (
                 <img
                   src={logoSrc}
                   alt={meta.name}
-                  className="w-full h-full object-cover rounded-2xl"
+                  className="w-full h-full object-contain object-center rounded-full"
                 />
               ) : (
-                <div className="w-full h-full bg-indigo-600 rounded-2xl flex flex-col items-center justify-center text-white p-2">
+                <div className="w-full h-full bg-indigo-600 rounded-full flex flex-col items-center justify-center text-white p-2">
                   <Store className="w-9 h-9 mb-1" />
                   <span className="text-[10px] font-black">{meta.name}</span>
                 </div>
               )}
             </div>
-            <div className="absolute -bottom-1 -left-1 bg-emerald-600 text-white p-1.5 rounded-xl shadow-md border-2 border-white">
+            <div className="absolute bottom-0.5 left-0.5 bg-emerald-600 text-white p-1.5 rounded-full shadow-md border-2 border-white">
               <Zap className="w-3.5 h-3.5 fill-white" />
             </div>
           </div>

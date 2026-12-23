@@ -61,7 +61,7 @@ jobs:
             if curl -fsSL --max-time 20 "$LOGO_URL" -o /tmp/store_logo.raw; then
               # Resize/convert safely to PNG 512x512 if ImageMagick is present, otherwise use raw file
               if command -v convert >/dev/null 2>&1; then
-                convert /tmp/store_logo.raw -resize 512x512^ -gravity center -extent 512x512 PNG32:/tmp/store_logo.png && SAFE_LOGO="/tmp/store_logo.png"
+                convert /tmp/store_logo.raw -background white -alpha remove -alpha off -resize 420x420 -gravity center -extent 512x512 PNG32:/tmp/store_logo.png && SAFE_LOGO="/tmp/store_logo.png"
               else
                 cp /tmp/store_logo.raw /tmp/store_logo.png && SAFE_LOGO="/tmp/store_logo.png"
               fi
