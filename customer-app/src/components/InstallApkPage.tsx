@@ -692,87 +692,106 @@ export const InstallApkPage: React.FC<{
             </div>
           )}
 
-          {/* Primary Action Button (Install App / Open Installed App) */}
+          {/* Primary Action Area (Strict States: IDLE -> INSTALLING -> INSTALLED) */}
           <div className="w-full space-y-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (isInstalled) {
-                  try {
-                    const fullTarget = webTargetUrl.startsWith('http')
-                      ? new URL(webTargetUrl)
-                      : new URL(webTargetUrl, window.location.origin);
-                    const isAndroid = /android/i.test(navigator.userAgent);
-                    if (isAndroid && !isRunningInNativeApk() && !window.matchMedia('(display-mode: standalone)').matches) {
-                      const intentUrl = `intent://${fullTarget.host}${fullTarget.pathname}${fullTarget.search}#Intent;scheme=${fullTarget.protocol.replace(':', '')};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fullTarget.toString())};end`;
-                      window.location.href = intentUrl;
-                      return;
-                    }
-                    window.location.href = fullTarget.toString();
-                  } catch (_e) {
-                    window.location.href = webTargetUrl;
-                  }
-                  return;
-                }
-                handleInstallClick();
-              }}
-              disabled={isInstalling && !isInstalled}
-              className={`w-full py-3.5 px-6 rounded-2xl font-black text-sm sm:text-base transition-all duration-200 shadow-lg flex items-center justify-center gap-2.5 active:scale-[0.98] cursor-pointer ${
-                isInstalled
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25'
-                  : isInstalling
-                  ? 'bg-indigo-500 text-white shadow-indigo-500/20 opacity-95 cursor-wait'
-                  : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-600/25'
-              }`}
-            >
-              {isInstalled ? (
-                <>
-                  <CheckCircle2 className="w-5 h-5 text-emerald-100" />
-                  <span>افتح التطبيق الآن 🚀</span>
-                </>
-              ) : isInstalling ? (
-                <>
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>جاري التثبيت... {installProgress > 0 ? `${installProgress}%` : ''}</span>
-                </>
-              ) : (
-                <>
-                  <Download className="w-5 h-5" />
-                  <span>تثبيت تطبيق {meta.name}</span>
-                </>
-              )}
-            </button>
+            {/* 1) حالة التثبيت لم يبدأ بعد: إظهار زر التثبيت فقط */}
+            {!isInstalled && !isInstalling && installProgress === 0 && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                className="w-full py-3.5 px-6 rounded-2xl font-black text-sm sm:text-base transition-all duration-200 shadow-lg flex items-center justify-center gap-2.5 active:scale-[0.98] cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-600/25"
+              >
+                <Download className="w-5 h-5" />
+                <span>تثبيت تطبيق {meta.name}</span>
+              </button>
+            )}
 
-            {/* Install Progress Bar (%) */}
-            {(isInstalling || installProgress > 0) && (
-              <div className={`rounded-2xl p-3.5 space-y-2 text-right border animate-fadeIn ${
-                installProgress === 100
-                  ? 'bg-emerald-50 border-emerald-200'
-                  : 'bg-indigo-50/70 border-indigo-200'
-              }`}>
+            {/* 2) حالة جاري التثبيت: إخفاء زر التثبيت وإخفاء زر الفتح تماماً وإظهار كارت التقدم فقط */}
+            {(isInstalling || (installProgress > 0 && !isInstalled)) && (
+              <div className="rounded-2xl p-4 space-y-2.5 text-right border bg-indigo-50/70 border-indigo-200 animate-fadeIn">
                 <div className="flex items-center justify-between text-xs font-black">
-                  <span className={installProgress === 100 ? 'text-emerald-800' : 'text-indigo-800'}>
-                    {installStageText || 'جاري تثبيت التطبيق...'}
+                  <span className="text-indigo-900 flex items-center gap-2">
+                    <span className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                    <span>{installStageText || 'جاري تثبيت التطبيق على جهازك...'}</span>
                   </span>
-                  <span className={`font-mono ${installProgress === 100 ? 'text-emerald-700' : 'text-indigo-700'}`}>
-                    {installProgress}%
-                  </span>
+                  <span className="font-mono text-indigo-700 shrink-0">{installProgress}%</span>
                 </div>
                 <div className="w-full h-2.5 bg-white rounded-full overflow-hidden border border-slate-200/80">
                   <div
-                    className={`h-full rounded-full transition-all duration-500 ease-out ${
-                      installProgress === 100
-                        ? 'bg-emerald-600'
-                        : 'bg-indigo-600'
-                    }`}
+                    className="h-full rounded-full transition-all duration-500 ease-out bg-indigo-600"
                     style={{ width: `${Math.min(100, Math.max(0, installProgress))}%` }}
                   />
                 </div>
-                {installProgress === 100 && (
-                  <p className="text-[11px] text-emerald-700 font-semibold leading-snug">
-                    تم التثبيت بنجاح! اضغط على «افتح التطبيق الآن» أعلاه، أو افتح أيقونة <strong>{meta.name}</strong> من شاشتك الرئيسية.
-                  </p>
+                <p className="text-[11px] text-slate-600 font-medium leading-snug">
+                  يقوم متصفح Android/Chrome الآن بتثبيت التطبيق في الخلفية — سيظهر لك زر «افتح التطبيق الآن» فور انتهاء التثبيت.
+                </p>
+                {installProgress >= 85 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (progressTimerRef.current) {
+                        clearInterval(progressTimerRef.current);
+                        progressTimerRef.current = null;
+                      }
+                      if (fallbackTimerRef.current) {
+                        clearTimeout(fallbackTimerRef.current);
+                        fallbackTimerRef.current = null;
+                      }
+                      setInstallProgress(100);
+                      setInstallStageText('تم تأكيد تثبيت التطبيق! ✅');
+                      setIsInstalling(false);
+                      setIsInstalled(true);
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    ظهرت أيقونة {meta.name} على شاشتك الرئيسية؟ اضغط هنا لفتحه
+                  </button>
                 )}
+              </div>
+            )}
+
+            {/* 3) حالة اكتمال التثبيت الفعلي: إظهار كارت النجاح + زر الفتح فقط */}
+            {isInstalled && !isInstalling && (
+              <div className="space-y-3 animate-fadeIn">
+                <div className="rounded-2xl p-3.5 space-y-2 text-right border bg-emerald-50 border-emerald-200">
+                  <div className="flex items-center justify-between text-xs font-black">
+                    <span className="text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>تم تثبيت التطبيق بنجاح! ✅</span>
+                    </span>
+                    <span className="font-mono text-emerald-700">100%</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-white rounded-full overflow-hidden border border-emerald-200/80">
+                    <div className="h-full w-full rounded-full bg-emerald-600" />
+                  </div>
+                  <p className="text-[11px] text-emerald-700 font-semibold leading-snug">
+                    يمكنك الآن فتح التطبيق من الزر بالأسفل أو من أيقونة <strong>{meta.name}</strong> على شاشتك الرئيسية.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      const fullTarget = webTargetUrl.startsWith('http')
+                        ? new URL(webTargetUrl)
+                        : new URL(webTargetUrl, window.location.origin);
+                      const isAndroid = /android/i.test(navigator.userAgent);
+                      if (isAndroid && !isRunningInNativeApk() && !window.matchMedia('(display-mode: standalone)').matches) {
+                        const intentUrl = `intent://${fullTarget.host}${fullTarget.pathname}${fullTarget.search}#Intent;scheme=${fullTarget.protocol.replace(':', '')};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fullTarget.toString())};end`;
+                        window.location.href = intentUrl;
+                        return;
+                      }
+                      window.location.href = fullTarget.toString();
+                    } catch (_e) {
+                      window.location.href = webTargetUrl;
+                    }
+                  }}
+                  className="w-full py-3.5 px-6 rounded-2xl font-black text-sm sm:text-base transition-all duration-200 shadow-lg flex items-center justify-center gap-2.5 active:scale-[0.98] cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25"
+                >
+                  <CheckCircle2 className="w-5 h-5 text-emerald-100" />
+                  <span>افتح التطبيق الآن 🚀</span>
+                </button>
               </div>
             )}
 
@@ -884,7 +903,7 @@ export const InstallApkPage: React.FC<{
       </footer>
 
       {/* Floating Notification / Install Action Toast (او يجي ليه اشعار ويدوس علي كلمة تثبيت) */}
-      {showInstallBanner && !isInstalled && (
+      {showInstallBanner && !isInstalled && !isInstalling && installProgress === 0 && (
         <aside
           aria-label="تنبيه تثبيت التطبيق"
           className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96 z-40 animate-in fade-in slide-in-from-bottom-5 duration-500"
